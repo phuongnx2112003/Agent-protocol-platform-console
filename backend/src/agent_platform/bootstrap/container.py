@@ -31,6 +31,12 @@ from agent_platform.protocols.a2a.remotes import A2ARemoteRegistry
 from agent_platform.protocols.a2ui.catalog import A2UICatalogRegistry
 from agent_platform.protocols.a2ui.service import A2UIService
 from agent_platform.runtime.worker import WorkerRuntime
+from agent_platform.security.audit import AuditService
+from agent_platform.security.database import SecurityDatabase
+from agent_platform.security.oidc import OIDCVerifier
+from agent_platform.security.rate_limit import LoginRateLimiter
+from agent_platform.security.service import IdentityService
+from agent_platform.security.tokens import TokenService
 
 
 @dataclass(slots=True)
@@ -61,3 +67,9 @@ class ApplicationContainer:
     a2ui_catalogs: A2UICatalogRegistry
     a2a_remotes: A2ARemoteRegistry
     a2a_client: A2AClientService
+    audit_service: AuditService
+    security_database: SecurityDatabase
+    identity_service: IdentityService
+    token_service: TokenService
+    login_rate_limiter: LoginRateLimiter
+    oidc_verifier: OIDCVerifier | None

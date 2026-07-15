@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Textarea } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
 import type { RemoteA2AAgent } from '@/types'
+import { useAuthStore } from '@/store/auth'
 
 const emptyRemote = (): RemoteA2AAgent => ({
   remote_agent_id: 'remote-agent',
@@ -13,6 +14,7 @@ const emptyRemote = (): RemoteA2AAgent => ({
 })
 
 export function A2ARemotesPage() {
+  const canWrite = useAuthStore((state) => state.hasPermission('a2a:write'))
   const queryClient = useQueryClient()
   const query = useQuery({ queryKey: ['a2a-remotes'], queryFn: api.a2aRemotes })
   const [agents, setAgents] = useState<RemoteA2AAgent[]>([])
@@ -30,6 +32,7 @@ export function A2ARemotesPage() {
   })
 
   if (query.isLoading) return <LoadingBlock />
+  if (query.error) return <div className="alert alert-danger">{query.error instanceof ApiError ? `${query.error.code}: ${query.error.message}` : 'Không thể tải A2A configuration.'}</div>
   const current = agents[selected]
   const updateCurrent = (value: RemoteA2AAgent) => setAgents((items) => items.map((item, index) => index === selected ? value : item))
 
@@ -38,8 +41,9 @@ export function A2ARemotesPage() {
       <PageHeader
         title="A2A Remote Agents"
         description="Chỉ remote agent nằm trong allowlist mới có thể được tool delegation gọi tới."
-        actions={<><Button variant="secondary" onClick={() => { setAgents((items) => [...items, emptyRemote()]); setSelected(agents.length) }}><Plus size={16} />Thêm remote</Button><Button onClick={() => mutation.mutate()}><Save size={16} />Lưu tất cả</Button></>}
+        actions={canWrite ? <><Button variant="secondary" onClick={() => { setAgents((items) => [...items, emptyRemote()]); setSelected(agents.length) }}><Plus size={16} />Thêm remote</Button><Button disabled={mutation.isPending} onClick={() => mutation.mutate()}><Save size={16} />Lưu tất cả</Button></> : undefined}
       />
+      {!canWrite ? <div className="alert alert-info">Bạn đang ở chế độ chỉ đọc. Thiếu quyền a2a:write.</div> : null}
       {message ? <div className="alert alert-info">{message}</div> : null}
       <div className="management-layout">
         <Card className="management-list">
@@ -54,12 +58,12 @@ export function A2ARemotesPage() {
         </Card>
         {current ? (
           <Card>
-            <div className="card-header"><h2>{current.remote_agent_id}</h2><Button variant="danger" size="sm" onClick={() => { setAgents((items) => items.filter((_, index) => index !== selected)); setSelected(Math.max(0, selected - 1)) }}><Trash2 size={15} />Xóa</Button></div>
+            <div className="card-header"><h2>{current.remote_agent_id}</h2><Button variant="danger" size="sm" disabled={!canWrite} onClick={() => { setAgents((items) => items.filter((_, index) => index !== selected)); setSelected(Math.max(0, selected - 1)) }}><Trash2 size={15} />Xóa</Button></div>
             <div className="form-grid">
-              <Field label="Remote agent ID"><Input value={current.remote_agent_id} onChange={(event) => updateCurrent({ ...current, remote_agent_id: event.target.value })} /></Field>
-              <Field label="Base URL"><Input value={current.base_url} onChange={(event) => updateCurrent({ ...current, base_url: event.target.value })} /></Field>
-              <Field label="Mô tả" className="span-2"><Textarea rows={5} value={current.description} onChange={(event) => updateCurrent({ ...current, description: event.target.value })} /></Field>
-              <label className="switch-row"><input type="checkbox" checked={current.enabled} onChange={(event) => updateCurrent({ ...current, enabled: event.target.checked })} /><span>Cho phép delegation</span></label>
+              <Field label="Remote agent ID"><Input disabled={!canWrite} value={current.remote_agent_id} onChange={(event) => updateCurrent({ ...current, remote_agent_id: event.target.value })} /></Field>
+              <Field label="Base URL"><Input disabled={!canWrite} value={current.base_url} onChange={(event) => updateCurrent({ ...current, base_url: event.target.value })} /></Field>
+              <Field label="Mô tả" className="span-2"><Textarea disabled={!canWrite} rows={5} value={current.description} onChange={(event) => updateCurrent({ ...current, description: event.target.value })} /></Field>
+              <label className="switch-row"><input type="checkbox" disabled={!canWrite} checked={current.enabled} onChange={(event) => updateCurrent({ ...current, enabled: event.target.checked })} /><span>Cho phép delegation</span></label>
             </div>
           </Card>
         ) : <Card><p className="muted">Chọn hoặc tạo một remote agent.</p></Card>}

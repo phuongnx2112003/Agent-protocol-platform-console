@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import socket
+import time
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
@@ -28,6 +29,11 @@ from agent_platform.domain.models import (
 )
 from agent_platform.infrastructure.redis.event_store import RedisEventStore
 from agent_platform.infrastructure.redis.run_repository import RedisRunRepository
+from agent_platform.observability.metrics import (
+    ACTIVE_AGENT_RUNS,
+    AGENT_RUN_DURATION,
+    AGENT_RUNS,
+)
 from agent_platform.runtime.streaming import normalize_stream_item
 
 logger = logging.getLogger(__name__)
@@ -249,6 +255,10 @@ class WorkerRuntime:
             agent_id=execution.resolved_agent.definition.agent_id,
             agent_version=execution.resolved_agent.definition.version,
         )
+        agent_id = execution.resolved_agent.definition.agent_id
+        started_at = time.perf_counter()
+        outcome = "failed"
+        ACTIVE_AGENT_RUNS.inc()
         try:
             async for item in execution.resolved_agent.graph.astream(
                 input_state,
@@ -263,27 +273,46 @@ class WorkerRuntime:
                         execution.thread_id, run_id, event_type, payload
                     )
 
+            outcome = "completed"
             await self._publish(execution.thread_id, run_id, "run_completed", {})
-            return "completed"
+            return outcome
         except GraphDrained as exc:
+            outcome = "drained"
             await self._repository.update_active_status(
                 thread_id=execution.thread_id, run_id=run_id, status="drained"
             )
             await self._publish(
                 execution.thread_id, run_id, "run_drained", {"reason": exc.reason}
             )
-            return "drained"
+            return outcome
         except asyncio.CancelledError:
+            outcome = "cancelled"
             raise
         except Exception as exc:
-            logger.exception("Agent run failed: thread=%s run=%s", execution.thread_id, run_id)
+            logger.exception(
+                "Agent run failed",
+                extra={
+                    "action": "agent.run",
+                    "resource_type": "agent_run",
+                    "resource_id": run_id,
+                    "thread_id": execution.thread_id,
+                    "agent_id": agent_id,
+                    "outcome": "failed",
+                },
+            )
             await self._publish(
                 execution.thread_id,
                 run_id,
                 "run_failed",
                 {"error_type": type(exc).__name__, "message": str(exc)},
             )
-            return "failed"
+            return outcome
+        finally:
+            ACTIVE_AGENT_RUNS.dec()
+            AGENT_RUNS.labels(agent_id=agent_id, outcome=outcome).inc()
+            AGENT_RUN_DURATION.labels(agent_id=agent_id, outcome=outcome).observe(
+                time.perf_counter() - started_at
+            )
 
     async def _apply_command(
         self,

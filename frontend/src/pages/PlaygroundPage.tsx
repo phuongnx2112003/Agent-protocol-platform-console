@@ -4,15 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { A2UIRenderer } from '@/components/A2UIRenderer'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui'
 import { applyA2UIMessage, contentToText } from '@/lib/a2ui'
-import { API_BASE_URL, api, ApiError } from '@/lib/api'
+import { api, ApiError, streamAuthenticated } from '@/lib/api'
 import type { A2UIComponent, A2UISurface, AgentEvent, MessageMode } from '@/types'
-
-const eventTypes = [
-  'run_started', 'reasoning_chunk', 'message_chunk', 'graph_update', 'run_completed', 'run_failed',
-  'run_cancelled', 'drain_requested', 'run_drained', 'command_applied',
-  'command_accepted', 'message_queued', 'thread_idle', 'a2ui_message',
-  'a2ui_action_received', 'command_rejected', 'run_orphaned',
-]
 
 export function PlaygroundPage() {
   const agentsQuery = useQuery({ queryKey: ['agents'], queryFn: api.agents })
@@ -29,7 +22,7 @@ export function PlaygroundPage() {
   const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
   const [surfaces, setSurfaces] = useState<Record<string, A2UISurface>>({})
-  const sourceRef = useRef<EventSource | null>(null)
+  const streamAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (!agentKey && agents.length) setAgentKey(`${agents[0].agent_id}:${agents[0].version}`)
@@ -40,23 +33,28 @@ export function PlaygroundPage() {
     setAssistantText('')
     setReasoningText('')
     setSurfaces({})
-    sourceRef.current?.close()
-    const source = new EventSource(`${API_BASE_URL}/api/v1/threads/${encodeURIComponent(threadId)}/events`)
-    sourceRef.current = source
-
-    const listener = (raw: Event) => {
-      const message = raw as MessageEvent<string>
-      try {
-        const event = JSON.parse(message.data) as AgentEvent
-        setEvents((items) => [...items.slice(-299), event])
-        handleAgentEvent(event)
-      } catch {
-        // Heartbeats and malformed diagnostic events are ignored.
+    streamAbortRef.current?.abort()
+    const controller = new AbortController()
+    streamAbortRef.current = controller
+    void streamAuthenticated(
+      `/api/v1/threads/${encodeURIComponent(threadId)}/events`,
+      controller.signal,
+      ({ data }) => {
+        try {
+          const event = JSON.parse(data) as AgentEvent
+          setEvents((items) => [...items.slice(-299), event])
+          handleAgentEvent(event)
+        } catch {
+          // Heartbeats and malformed diagnostic events are ignored.
+        }
+      },
+    ).catch((exception) => {
+      if (!controller.signal.aborted) {
+        setError(exception instanceof ApiError ? `${exception.code}: ${exception.message}` : 'Event stream disconnected')
+        setStatus('stream disconnected')
       }
-    }
-    eventTypes.forEach((name) => source.addEventListener(name, listener))
-    source.onerror = () => setStatus((current) => current === 'idle' ? 'stream reconnecting' : current)
-    return () => source.close()
+    })
+    return () => controller.abort()
   }, [threadId])
 
   const handleAgentEvent = (event: AgentEvent) => {

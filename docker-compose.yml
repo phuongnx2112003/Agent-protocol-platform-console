@@ -28,6 +28,19 @@ services:
       timeout: 3s
       retries: 20
 
+  migrate:
+    build:
+      context: ./backend
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./backend/.env
+    environment:
+      POSTGRES_URL: postgresql://agent:agent@postgres:5432/agent
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: ./backend
@@ -45,6 +58,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       # Agent/MCP/A2A configuration must be writable for the admin console.
       - ./backend/configs:/app/configs

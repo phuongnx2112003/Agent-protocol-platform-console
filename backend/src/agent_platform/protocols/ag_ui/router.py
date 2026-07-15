@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any
 
 from ag_ui.core import EventType, RunAgentInput, RunStartedEvent
 from ag_ui.encoder import EventEncoder
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
@@ -14,12 +14,18 @@ from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.domain.models import MessageMode, MessageRequest
 from agent_platform.protocols.a2ui.models import A2UIActionEnvelope
 from agent_platform.protocols.ag_ui.mapper import AGUIRunMapper
+from agent_platform.security.dependencies import require_permission
+from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(tags=["AG-UI"])
 
 
 @router.post("/api/ag-ui")
-async def run_ag_ui(payload: RunAgentInput, request: Request) -> StreamingResponse:
+async def run_ag_ui(
+    payload: RunAgentInput,
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+) -> StreamingResponse:
     container: ApplicationContainer = request.app.state.container
     props = _to_dict(payload.forwarded_props)
     message = await _resolve_user_input(

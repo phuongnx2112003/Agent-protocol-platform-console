@@ -8,11 +8,14 @@ import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Te
 import { api, ApiError } from '@/lib/api'
 import { emptyAgent } from '@/lib/defaults'
 import type { AgentDefinition, ModelDefinition, NamedComponentDefinition } from '@/types'
+import { useAuthStore } from '@/store/auth'
 
 type Tab = 'general' | 'capabilities' | 'runtime' | 'subagents' | 'raw'
 
 export function AgentEditorPage() {
   const { agentId, version } = useParams()
+  const canWrite = useAuthStore((state) => state.hasPermission('agents:write'))
+  const canDelete = useAuthStore((state) => state.hasPermission('agents:delete'))
   const location = useLocation()
   const isNew = location.pathname.endsWith('/agents/new')
   const navigate = useNavigate()
@@ -82,13 +85,14 @@ export function AgentEditorPage() {
         description="Definition được validate ở cả frontend và backend trước khi compile Deep Agent."
         actions={
           <>
-            {!isNew ? <Button variant="danger" onClick={() => confirm('Xóa version agent này?') && deleteMutation.mutate()}><Trash2 size={16} />Xóa</Button> : null}
-            <Button variant="secondary" onClick={() => validateMutation.mutate()} disabled={validateMutation.isPending}><CheckCircle2 size={16} />Validate</Button>
-            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}><Save size={16} />Lưu definition</Button>
+            {!isNew && canDelete ? <Button variant="danger" onClick={() => confirm('Xóa version agent này?') && deleteMutation.mutate()}><Trash2 size={16} />Xóa</Button> : null}
+            {canWrite ? <Button variant="secondary" onClick={() => validateMutation.mutate()} disabled={validateMutation.isPending}><CheckCircle2 size={16} />Validate</Button> : null}
+            {canWrite ? <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}><Save size={16} />Lưu definition</Button> : null}
           </>
         }
       />
 
+      {!canWrite ? <div className="alert alert-info">Bạn đang ở chế độ chỉ đọc. Role hiện tại không có quyền agents:write.</div> : null}
       {message ? <div className={`alert alert-${message.tone}`}>{message.tone === 'danger' ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}{message.text}</div> : null}
 
       <div className="tabs">
@@ -258,8 +262,9 @@ export function AgentEditorPage() {
 
 function formatError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (typeof error.detail === 'string') return error.detail
-    return JSON.stringify(error.detail)
+    const suffix = error.requestId ? ` · Request ${error.requestId}` : ''
+    if (typeof error.detail === 'string') return `${error.code}: ${error.detail}${suffix}`
+    return `${error.code}: ${error.message}${suffix}`
   }
   return error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định'
 }

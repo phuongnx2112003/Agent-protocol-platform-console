@@ -1,0 +1,100 @@
+services:
+  redis-test:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  postgres-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agent_test
+      POSTGRES_USER: agent_test
+      POSTGRES_PASSWORD: agent_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent_test -d agent_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  fake-llm:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ./backend/test_support:/app:ro
+    command: ["python", "fake_openai_server.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  migrate-test:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      POSTGRES_URL: postgresql://agent_test:agent_test@postgres-test:5432/agent_test
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+
+  api-test:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    environment:
+      APP_NAME: agent-platform-integration
+      REDIS_URL: redis://redis-test:6379/0
+      POSTGRES_URL: postgresql://agent_test:agent_test@postgres-test:5432/agent_test
+      PUBLIC_BASE_URL: http://api-test:8000
+      CORS_ORIGINS: http://localhost:3000
+      AUTH_MODE: local
+      JWT_SECRET_KEY: integration-jwt-secret-key-with-more-than-32-characters
+      BOOTSTRAP_ADMIN_USERNAME: integration-admin
+      BOOTSTRAP_ADMIN_PASSWORD: IntegrationAdminPassword123!
+      BOOTSTRAP_ADMIN_EMAIL: integration-admin@example.com
+      INTEGRATION_LLM_API_KEY: integration-key
+      OPENAI_API_KEY: integration-placeholder
+      ADMIN_API_KEY: integration-legacy-key
+      ALLOW_LEGACY_ADMIN_KEY: "false"
+      A2A_AUTH_MODE: none
+      A2A_TASK_STORE_BACKEND: postgres
+      JSON_LOGGING: "true"
+      METRICS_ENABLED: "true"
+      METRICS_BEARER_TOKEN: integration-prometheus-token-long-enough
+    depends_on:
+      redis-test:
+        condition: service_healthy
+      postgres-test:
+        condition: service_healthy
+      migrate-test:
+        condition: service_completed_successfully
+      fake-llm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 3s
+      timeout: 3s
+      retries: 50
+
+  integration-tests:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    command: ["pytest", "-q", "tests/integration"]
+    environment:
+      INTEGRATION_API_URL: http://api-test:8000
+      INTEGRATION_ADMIN_USERNAME: integration-admin
+      INTEGRATION_ADMIN_PASSWORD: IntegrationAdminPassword123!
+      RUN_INTEGRATION_TESTS: "1"
+    depends_on:
+      api-test:
+        condition: service_healthy

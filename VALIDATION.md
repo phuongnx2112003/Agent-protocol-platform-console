@@ -1,29 +1,61 @@
-# Validation report
+# Validation Report
 
-This build adds provider-aware reasoning streaming and durable A2A/LangGraph
-storage.
+## Đã chạy trong môi trường build
 
-## Completed checks
+### Backend
 
-- Python `compileall`: passed.
-- Backend Ruff: passed.
-- Backend Pytest: 39 passed.
-- Frontend TypeScript production build: passed.
-- Frontend ESLint: passed.
-- Frontend Vitest: 3 passed.
-- Frontend production dependency audit: 0 vulnerabilities at build time.
+```text
+ruff check src tests test_support migrations: passed
+python -m compileall src tests test_support migrations: passed
+focused security/configuration unit tests: 10 passed
+```
 
-## Backend integration checks
+Các focused tests gồm:
 
-The full backend test suite was run with the pinned dependencies after installation.
-Database-backed integration still requires live PostgreSQL and Redis services.
-The unit test for `DatabaseTaskStore` validates store construction and URL
-normalization without connecting to PostgreSQL.
+- JWT encode/decode và token type;
+- RBAC permission matrix;
+- configuration atomic save/delete;
+- duplicate detection O(n);
+- Redis login rate limiter.
 
-## Runtime limitations
+Full unit suite không được chạy hoàn chỉnh trong environment đóng gói vì global Python environment thiếu một số transitive dependency của A2A/LangChain. Project `pyproject.toml`, Dockerfile và CI cài dependency trong môi trường sạch trước khi chạy toàn suite.
 
-- No live Ollama/OpenAI model endpoint was called during packaging.
-- No live MCP or remote A2A agent was called during packaging.
-- A persistent A2A task record survives restart, but an in-flight Python
-  coroutine does not. Transparent automatic resume requires a durable job queue,
-  orphan-claiming worker, and idempotent tools.
+### Frontend
+
+```text
+TypeScript production build: passed
+ESLint: passed
+Vitest: 3 files / 6 tests passed
+npm audit --omit=dev: 0 vulnerabilities
+```
+
+Các test kiểm tra auth store memory-only, API refresh/retry và A2UI rendering helpers.
+
+## Chưa chạy trong môi trường build
+
+Docker executable không có trong môi trường đóng gói, nên chưa thể chạy trực tiếp:
+
+```bash
+docker compose -f docker-compose.integration.yml up --build \
+  --abort-on-container-exit --exit-code-from integration-tests
+```
+
+Project đã cung cấp live integration stack và GitHub Actions workflow để chạy bước này trên máy/CI có Docker.
+
+Live integration test bao phủ:
+
+- Alembic migration;
+- PostgreSQL identity/audit/checkpoint/task store;
+- Redis lock/queue/event stream;
+- bootstrap admin login;
+- viewer bị từ chối ghi agent;
+- admin CRUD AgentDefinition;
+- audit record;
+- metrics bằng JWT và scraper token;
+- fake OpenAI-compatible LLM;
+- LangGraph worker run;
+- SSE answer stream.
+
+## Không tuyên bố
+
+Bản source không tuyên bố đã kiểm chứng end-to-end với mọi model provider, IdP OIDC, remote MCP server hay remote A2A agent. Các adapter, configuration và test seams đã có sẵn, nhưng từng deployment cần chạy staging tests với dịch vụ thật của chính môi trường đó.

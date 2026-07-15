@@ -1,18 +1,22 @@
 from __future__ import annotations
 
-import secrets
+from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from agent_platform.application.agents.definitions import AgentDefinition
 from agent_platform.bootstrap.container import ApplicationContainer
-from agent_platform.core.errors import AgentDefinitionNotFoundError
+from agent_platform.security.dependencies import current_principal, require_permission
+from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(prefix="/api/v1/agents", tags=["Agents"])
 
 
 @router.get("")
-async def list_agents(request: Request) -> list[dict[str, object]]:
+async def list_agents(
+    request: Request,
+    _: Annotated[Principal, Depends(current_principal)],
+) -> list[dict[str, object]]:
     container: ApplicationContainer = request.app.state.container
     definitions = await container.agent_definitions.list_enabled()
     return [
@@ -44,13 +48,11 @@ async def list_agents(request: Request) -> list[dict[str, object]]:
 async def get_agent(
     agent_id: str,
     request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.AGENTS_READ))],
     version: int | None = None,
 ) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
-    try:
-        definition = await container.agent_definitions.get(agent_id, version)
-    except AgentDefinitionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    definition = await container.agent_definitions.get(agent_id, version)
     data = definition.model_dump(mode="json")
     data["model"].pop("api_key_secret", None)
     for subagent in data.get("subagents", []):
@@ -60,51 +62,18 @@ async def get_agent(
     return data
 
 
-@router.post("/reload")
-async def reload_agent_definitions(
-    request: Request,
-    x_admin_key: str | None = Header(default=None),
-) -> dict[str, object]:
-    """Atomically reload JSON definitions for future runs.
-
-    Existing executions keep the already-resolved graph and version. New
-    threads resolve from the reloaded immutable definitions.
-    """
-
-    container: ApplicationContainer = request.app.state.container
-    expected = container.settings.admin_api_key
-    if not expected:
-        raise HTTPException(status_code=503, detail="ADMIN_API_KEY is not configured")
-    if not x_admin_key or not secrets.compare_digest(x_admin_key, expected):
-        raise HTTPException(status_code=401, detail="Invalid admin API key")
-
-    await container.agent_definitions.load(
-        validator=container.definition_validator.validate
-    )
-    await container.agent_provider.invalidate_all()
-    definitions = await container.agent_definitions.list_enabled()
-    return {
-        "status": "reloaded",
-        "enabled_definitions": len(definitions),
-        "agents": [
-            {
-                "agent_id": definition.agent_id,
-                "version": definition.version,
-            }
-            for definition in definitions
-        ],
-    }
-
-
 @router.get("/schema")
-async def get_agent_definition_schema() -> dict[str, object]:
-    """Return the complete JSON Schema for versioned agent definitions."""
-
+async def get_agent_definition_schema(
+    _: Annotated[Principal, Depends(require_permission(Permission.AGENTS_READ))],
+) -> dict[str, object]:
     return AgentDefinition.model_json_schema()
 
 
 @router.get("/capabilities")
-async def list_agent_capabilities(request: Request) -> dict[str, object]:
+async def list_agent_capabilities(
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLATFORM_READ))],
+) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
     return {
         "tools": container.tool_registry.list_names(),
@@ -123,6 +92,9 @@ async def list_agent_capabilities(request: Request) -> dict[str, object]:
 
 
 @router.get("/a2a/remotes")
-async def list_remote_a2a_agents(request: Request) -> list[dict[str, object]]:
+async def list_remote_a2a_agents(
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.A2A_READ))],
+) -> list[dict[str, object]]:
     container: ApplicationContainer = request.app.state.container
     return [item.model_dump(mode="json") for item in container.a2a_remotes.list()]

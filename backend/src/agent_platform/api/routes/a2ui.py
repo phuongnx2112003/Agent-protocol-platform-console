@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.domain.models import AgentEvent, MessageMode, MessageRequest
@@ -10,18 +11,27 @@ from agent_platform.protocols.a2ui.models import (
     A2UIActionRequest,
     A2UIPublishRequest,
 )
+from agent_platform.security.dependencies import require_permission
+from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(prefix="/api/v1", tags=["A2UI"])
 
 
 @router.get("/a2ui/catalogs")
-async def list_catalogs(request: Request) -> dict[str, list[str]]:
+async def list_catalogs(
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLATFORM_READ))],
+) -> dict[str, list[str]]:
     container: ApplicationContainer = request.app.state.container
     return {"catalogs": container.a2ui_catalogs.list_ids()}
 
 
 @router.get("/a2ui/catalogs/{catalog_id}")
-async def get_catalog(catalog_id: str, request: Request) -> dict[str, object]:
+async def get_catalog(
+    catalog_id: str,
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLATFORM_READ))],
+) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
     try:
         return container.a2ui_catalogs.get(catalog_id)
@@ -34,6 +44,7 @@ async def publish_a2ui(
     thread_id: str,
     payload: A2UIPublishRequest,
     request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
     try:
@@ -52,6 +63,7 @@ async def submit_a2ui_action(
     thread_id: str,
     payload: A2UIActionRequest,
     request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> dict[str, object]:
     """Receive a trusted renderer action and route it back to the agent.
 

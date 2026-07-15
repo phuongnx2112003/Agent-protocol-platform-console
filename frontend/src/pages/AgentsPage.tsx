@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { Bot, Copy, Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { Badge, Button, Card, EmptyState, Input, LoadingBlock, PageHeader } from '@/components/ui'
 import { emptyAgent } from '@/lib/defaults'
+import { useAuthStore } from '@/store/auth'
 
 export function AgentsPage() {
   const navigate = useNavigate()
+  const canWrite = useAuthStore((state) => state.hasPermission('agents:write'))
   const query = useQuery({ queryKey: ['agents'], queryFn: api.agents })
   const [search, setSearch] = useState('')
 
@@ -24,20 +26,21 @@ export function AgentsPage() {
   }
 
   if (query.isLoading) return <LoadingBlock />
+  if (query.error) return <div className="alert alert-danger">{query.error instanceof ApiError ? `${query.error.code}: ${query.error.message}` : 'Không thể tải danh sách agent.'}</div>
 
   return (
     <>
       <PageHeader
         title="Quản lý Agents"
         description="Mỗi agent được version hóa và compile động từ JSON definition."
-        actions={<Button onClick={createAgent}><Plus size={16} />Tạo agent</Button>}
+        actions={canWrite ? <Button onClick={createAgent}><Plus size={16} />Tạo agent</Button> : undefined}
       />
       <Card className="toolbar-card">
         <div className="search-box"><Search size={17} /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm agent, tag hoặc mô tả…" /></div>
         <Badge tone="info">{rows.length} definitions</Badge>
       </Card>
       {!rows.length ? (
-        <EmptyState title="Chưa có agent phù hợp" description="Tạo definition đầu tiên hoặc thay đổi điều kiện tìm kiếm." action={<Button onClick={createAgent}>Tạo agent</Button>} />
+        <EmptyState title="Chưa có agent phù hợp" description="Tạo definition đầu tiên hoặc thay đổi điều kiện tìm kiếm." action={canWrite ? <Button onClick={createAgent}>Tạo agent</Button> : undefined} />
       ) : (
         <div className="agent-grid">
           {rows.map((agent) => (
@@ -60,13 +63,13 @@ export function AgentsPage() {
               </div>
               <div className="card-actions">
                 <Link className="button button-secondary button-sm" to={`/agents/${agent.agent_id}/${agent.version}`}>Chỉnh sửa</Link>
-                <Button variant="ghost" size="sm" onClick={() => {
+                {canWrite ? <Button variant="ghost" size="sm" onClick={() => {
                   const copy = structuredClone(agent)
                   copy.version += 1
                   copy.name += ' Copy'
                   sessionStorage.setItem('agent-draft', JSON.stringify(copy))
                   navigate('/agents/new')
-                }}><Copy size={15} />Clone version</Button>
+                }}><Copy size={15} />Clone version</Button> : null}
               </div>
             </Card>
           ))}

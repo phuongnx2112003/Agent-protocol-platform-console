@@ -1,3 +1,55 @@
+export type PlatformRole = 'viewer' | 'editor' | 'admin'
+
+export interface AuthUser {
+  id: string
+  username: string
+  email: string | null
+  display_name: string
+  role: PlatformRole
+  permissions: string[]
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface TokenResponse {
+  access_token: string
+  token_type: string
+  expires_in: number
+  user: AuthUser
+}
+
+export interface AuditLog {
+  id: number
+  actor_user_id: string | null
+  actor_username: string
+  actor_role: string
+  action: string
+  resource_type: string
+  resource_id: string
+  outcome: string
+  request_id: string | null
+  ip_address: string | null
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown> | null
+  metadata_data: Record<string, unknown> | null
+  error_code: string | null
+  error_message: string | null
+  created_at: string
+}
+
+export interface PlatformUser {
+  id: string
+  username: string
+  email: string | null
+  display_name: string
+  role: PlatformRole
+  is_active: boolean
+  permissions: string[]
+  created_at: string
+  updated_at: string
+}
+
 export type MessageMode = 'auto' | 'merge_current' | 'answer_separately' | 'latest_only'
 
 export interface HealthResponse {

@@ -1,22 +1,135 @@
-# Agent Protocol Platform Console
+# Agent Protocol Platform — Production Baseline
 
-Monorepo gồm:
+Nền tảng quản trị và vận hành AI Agent dựa trên FastAPI, LangGraph/Deep Agents, Redis và PostgreSQL, kèm Admin Console React. Project hỗ trợ A2A, AG-UI, A2UI, MCP, dynamic agent definitions, reasoning streaming và durable execution.
 
-- `backend/`: FastAPI, LangGraph/Deep Agents, Redis, PostgreSQL, A2A, AG-UI và A2UI.
-- `frontend/`: React/TypeScript administration console.
+Bản này tập trung xử lý các khoảng trống production quan trọng: JWT/OIDC, RBAC, audit trail, structured logging, Prometheus metrics, error codes, database migrations và live integration tests.
 
-## Chức năng quản trị
+## Kiến trúc
 
-- Dashboard trạng thái backend và protocol.
-- Danh sách mọi agent definition, kể cả version đang disabled.
-- Tạo, clone version, chỉnh sửa, validate, ghi đè và xóa agent definition.
-- Cấu hình toàn bộ model, prompt, tools, MCP, middleware, skills, static memory,
-  backend, permissions, interrupt rules, response format và subagents.
-- Quản lý MCP server allowlist.
-- Quản lý A2A remote-agent allowlist.
-- Quan sát capability registry và AgentDefinition JSON Schema.
-- Playground hỗ trợ SSE, `merge_current`, `answer_separately`, `latest_only`,
-  cancel, runtime context, event diagnostics và A2UI renderer.
+```text
+Browser / API client / remote agent
+        │
+        ├── Admin Console REST
+        ├── Native SSE
+        ├── AG-UI
+        ├── A2UI
+        └── A2A
+                │
+                ▼
+FastAPI protocol and API adapters
+        │
+        ├── Authentication: local JWT / OIDC / hybrid
+        ├── RBAC permission checks
+        ├── Audit trail
+        ├── Error envelope + request ID
+        └── Prometheus metrics
+                │
+                ▼
+Conversation coordinator + dynamic AgentProvider
+        │
+        ▼
+LangGraph / Deep Agents worker runtime
+        │
+        ├── PostgreSQL: checkpoints, long-term store, A2A tasks,
+        │               users, refresh sessions, audit logs
+        └── Redis: commands, queues, SSE events, locks, heartbeat
+```
+
+## Những gì đã được harden
+
+### Security and identity
+
+- Access JWT ngắn hạn.
+- Refresh token rotation qua cookie `HttpOnly`.
+- Access token chỉ giữ trong memory của frontend, không lưu `localStorage` hoặc `sessionStorage`.
+- Local identity bằng Argon2.
+- Chế độ `local`, `oidc` hoặc `hybrid`.
+- RBAC theo permission, không chỉ dựa vào tên role.
+- Login rate limit qua Redis.
+- Không cho vô hiệu hóa/xóa admin cuối cùng.
+- Legacy `X-Admin-Key` bị tắt mặc định.
+- A2A có thể bật bearer token riêng cho machine-to-machine traffic.
+
+### Audit
+
+Mọi thao tác thay đổi cấu hình hoặc người dùng có thể ghi:
+
+- actor;
+- role;
+- action;
+- resource;
+- before/after payload;
+- outcome;
+- error code;
+- request ID;
+- IP và user agent;
+- thời điểm thực hiện.
+
+Audit được lưu trong PostgreSQL và có màn hình tra cứu trên Admin Console.
+
+### Observability
+
+- JSON structured logging.
+- `X-Request-ID` xuyên request/response/log/audit.
+- HTTP latency và request counter.
+- Authentication success/failure metrics.
+- Agent run duration, outcome và active-run gauge.
+- Configuration operation/lock-contention metrics.
+- Audit write metrics.
+- `/metrics` nhận JWT có `metrics:read` hoặc `METRICS_BEARER_TOKEN` riêng cho Prometheus.
+
+### Reliability
+
+- Alembic migration chạy tách khỏi API replicas.
+- PostgreSQL durable checkpointer và Store.
+- A2A `DatabaseTaskStore`, không dùng `InMemoryTaskStore` trong production.
+- Redis AOF và named volume.
+- Agent config write dùng temporary file, `fsync` và atomic `os.replace`.
+- Redis distributed lock cho config mutation.
+- Config revision giúp nhiều worker tự reload.
+- `_ensure_unique` dùng `collections.Counter`, độ phức tạp O(n).
+- Typed application errors và error codes ổn định cho frontend.
+
+## RBAC mặc định
+
+| Permission | Viewer | Editor | Admin |
+|---|:---:|:---:|:---:|
+| Xem platform/agent/MCP/A2A | ✓ | ✓ | ✓ |
+| Dùng playground | ✓ | ✓ | ✓ |
+| Sửa agent/MCP/A2A |  | ✓ | ✓ |
+| Reload configuration |  | ✓ | ✓ |
+| Xóa agent version |  |  | ✓ |
+| Quản lý người dùng |  |  | ✓ |
+| Đọc audit log |  |  | ✓ |
+| Đọc metrics bằng JWT |  |  | ✓ |
+
+Role chỉ là tập permission mặc định. Backend luôn kiểm tra permission tại từng endpoint.
+
+## Cấu trúc
+
+```text
+.
+├── backend/
+│   ├── configs/
+│   ├── migrations/
+│   ├── resources/
+│   ├── src/agent_platform/
+│   │   ├── api/
+│   │   ├── application/
+│   │   ├── bootstrap/
+│   │   ├── core/
+│   │   ├── infrastructure/
+│   │   ├── observability/
+│   │   ├── protocols/
+│   │   ├── runtime/
+│   │   └── security/
+│   ├── test_support/
+│   └── tests/
+├── frontend/
+├── ops/prometheus.yml.example
+├── docker-compose.yml
+└── docker-compose.integration.yml
+```
 
 ## Khởi chạy bằng Docker
 
@@ -24,14 +137,18 @@ Monorepo gồm:
 cp backend/.env.example backend/.env
 ```
 
-Sửa tối thiểu các biến sau trong `backend/.env`:
+Thay tối thiểu:
 
 ```env
-ADMIN_API_KEY=replace-with-a-long-random-value
-OPENAI_API_KEY=replace-me
+JWT_SECRET_KEY=replace-with-at-least-32-random-characters
+BOOTSTRAP_ADMIN_USERNAME=admin
+BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-strong-password
+BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+OPENAI_API_KEY=your-key
+METRICS_BEARER_TOKEN=replace-with-a-long-random-prometheus-token
 ```
 
-Sau đó:
+Chạy:
 
 ```bash
 docker compose up --build
@@ -39,123 +156,116 @@ docker compose up --build
 
 Truy cập:
 
-- Admin console: `http://localhost:3000`
-- Backend Swagger: `http://localhost:8000/docs`
-- Backend health: `http://localhost:8000/health`
-- A2A application: `http://localhost:8000/a2a/`
+```text
+Admin Console: http://localhost:3000
+Swagger:       http://localhost:8000/docs
+Liveness:      http://localhost:8000/health
+Readiness:     http://localhost:8000/ready
+A2A:           http://localhost:8000/a2a/
+```
 
-Console yêu cầu giá trị `ADMIN_API_KEY`. Khóa chỉ được lưu trong `sessionStorage`
-của trình duyệt và bị xóa khi khóa console hoặc kết thúc browser session.
+Migration được chạy bởi service `migrate` trước khi API khởi động.
 
-## Chạy development
-
-### Backend
+## Chạy local
 
 ```bash
 cd backend
-cp .env.example .env
 python -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
-uvicorn agent_platform.main:app --reload --port 8000
+alembic upgrade head
+uvicorn agent_platform.main:app --reload
 ```
 
-Windows PowerShell:
-
-```powershell
-cd backend
-Copy-Item .env.example .env
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-uvicorn agent_platform.main:app --reload --port 8000
-```
-
-### Frontend
+Frontend:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Vite development server proxy `/api`, `/health` và `/a2a` sang backend cổng `8000`.
+## Authentication API
 
-## API quản trị được bổ sung
-
-Tất cả endpoint dưới đây yêu cầu header:
-
-```http
-X-Admin-Key: <ADMIN_API_KEY>
+```text
+POST /api/v1/auth/login
+POST /api/v1/auth/refresh
+POST /api/v1/auth/logout
+GET  /api/v1/auth/me
 ```
 
-| Method | Endpoint | Mục đích |
-|---|---|---|
-| GET | `/api/v1/admin/overview` | Dashboard summary |
-| GET | `/api/v1/admin/agents` | Liệt kê mọi definition/version |
-| POST | `/api/v1/admin/agents/validate` | Validate candidate definition |
-| PUT | `/api/v1/admin/agents/{id}/{version}` | Tạo hoặc ghi đè version |
-| DELETE | `/api/v1/admin/agents/{id}/{version}` | Xóa version |
-| GET/PUT | `/api/v1/admin/mcp-servers` | Quản lý MCP server file |
-| GET/PUT | `/api/v1/admin/a2a-remotes` | Quản lý A2A allowlist |
-| GET | `/api/v1/admin/assets` | Liệt kê skills/memory assets |
-| POST | `/api/v1/admin/reload` | Reload toàn bộ registry |
+Login trả access token. Refresh token được đặt trong cookie `HttpOnly`. Frontend tự gọi refresh khi reload trang hoặc khi access token hết hạn.
 
-### Tính an toàn của cập nhật cấu hình
+## Error envelope
 
-Backend thực hiện:
+Backend trả lỗi nhất quán:
 
-1. Xác thực `X-Admin-Key` bằng constant-time comparison.
-2. Validate Pydantic schema và toàn bộ registry references.
-3. Serialize write bằng Redis distributed lock.
-4. Ghi file tạm, `fsync`, sau đó `os.replace()` atomically.
-5. Reload definitions và invalidate compiled-agent cache.
-6. Tăng Redis configuration revision để các API worker khác tự reload.
+```json
+{
+  "error": {
+    "code": "AUTH_FORBIDDEN",
+    "message": "Permission 'agents:write' is required",
+    "details": {
+      "required_permission": "agents:write"
+    },
+    "request_id": "7db41d..."
+  }
+}
+```
 
-## Kiểm tra
+Frontend có thể xử lý riêng `401`, `403`, `404`, `409`, `422`, `429` và `503` dựa vào status cùng `error.code`.
+
+## Metrics
+
+Human/admin access:
+
+```bash
+curl http://localhost:8000/metrics \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Prometheus scraper:
+
+```bash
+curl http://localhost:8000/metrics \
+  -H "Authorization: Bearer $METRICS_BEARER_TOKEN"
+```
+
+Mẫu cấu hình: `ops/prometheus.yml.example`.
+
+## Tests
+
+Static/unit/frontend:
 
 ```bash
 make check
 ```
 
-Hoặc chạy riêng:
+Live integration stack:
 
 ```bash
-cd backend
-ruff check src tests
-pytest -q
-
-cd ../frontend
-npm run lint
-npm test
-npm run build
+make integration
 ```
 
-Kết quả validation khi đóng gói:
+Integration stack khởi chạy Redis, PostgreSQL, Alembic migration, API và fake OpenAI-compatible LLM. Nó kiểm tra login, RBAC, CRUD agent, audit, metrics, worker execution và SSE streaming mà không gọi model trả phí.
 
-- Backend: Ruff passed; `19 passed, 5 skipped`.
-- Frontend: ESLint passed; `3 passed`; production build passed.
+CI GitHub Actions chạy ba job:
 
-Các integration test bị skip là những test cần external SDK/service không có trong
-môi trường đóng gói. Cần chạy Docker end-to-end với Redis, PostgreSQL, LLM và MCP
-server thật trước khi triển khai production.
+- backend lint + unit tests;
+- frontend lint + tests + production build;
+- Docker live integration.
 
-## Lưu ý production
+## Production deployment notes
 
-`X-Admin-Key` phù hợp cho internal console ban đầu. Hệ thống public hoặc multi-tenant
-nên thay bằng OAuth2/OIDC, RBAC, audit log, CSRF strategy, reverse proxy TLS và
-network policy. Không nhập secret value vào agent JSON; chỉ lưu tên biến môi trường
-như `OPENAI_API_KEY` hoặc `INTERNAL_MCP_TOKEN`.
+- Đặt API sau TLS reverse proxy/load balancer.
+- Bật `REFRESH_COOKIE_SECURE=true` khi dùng HTTPS.
+- Không dùng bootstrap password làm secret lâu dài; rotate sau lần khởi tạo đầu tiên.
+- Dùng managed PostgreSQL/Redis có backup và replication.
+- Mount `backend/configs` trên persistent shared storage hoặc chuyển AgentDefinition sang database-backed registry nếu nhiều replicas cùng ghi.
+- Không bật `ALLOW_IN_MEMORY_A2A_TASK_STORE` ngoài disposable tests.
+- Các tool có side effect vẫn cần idempotency key, transaction/outbox hoặc compensating action.
+- OIDC mode trong backend xác minh bearer token/JWKS; browser authorization-code flow nên do IdP-aware gateway hoặc frontend OIDC client đảm nhiệm.
 
-## Reasoning stream and durable A2A tasks
+## Validation status
 
-The rebuilt version supports a dedicated `ollama_native` model adapter for
-Ollama-style `/api/chat` reasoning streams and provider-neutral reasoning blocks
-from standard LangChain integrations. Reasoning is emitted as
-`reasoning_chunk`, shown separately in the Admin Console, and transported over
-AG-UI as `platform.reasoning.chunk`.
-
-A2A task state is PostgreSQL-backed by default through the official
-`DatabaseTaskStore`; LangGraph checkpoints and long-term Store data are also
-PostgreSQL-backed. See
-[`backend/docs/model-providers-and-durability.md`](backend/docs/model-providers-and-durability.md).
+Xem `VALIDATION.md` để biết chính xác bước nào đã chạy trong môi trường build và bước nào chỉ được cung cấp dưới dạng CI/Docker stack.

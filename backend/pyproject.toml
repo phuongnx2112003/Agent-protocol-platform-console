@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-protocol-platform"
-version = "0.5.0"
+version = "1.0.0"
 description = "Production-oriented AI agent platform with LangGraph, A2A, AG-UI and A2UI adapters"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,6 +25,11 @@ dependencies = [
   "asyncpg==0.31.0",
   "ag-ui-protocol==0.1.19",
   "httpx==0.28.1",
+  "PyJWT[crypto]==2.13.0",
+  "argon2-cffi==25.1.0",
+  "email-validator==2.3.0",
+  "prometheus-client==0.24.1",
+  "alembic==1.17.2",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +37,7 @@ dev = [
   "pytest==9.1.1",
   "pytest-asyncio==1.4.0",
   "ruff==0.14.11",
+  "asgi-lifespan==2.1.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -40,6 +46,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 pythonpath = ["src"]
+markers = [
+  "integration: requires the Docker integration stack",
+]
 
 [tool.ruff]
 target-version = "py312"

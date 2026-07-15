@@ -62,6 +62,14 @@ from agent_platform.protocols.a2ui.catalog import A2UICatalogRegistry
 from agent_platform.protocols.a2ui.service import A2UIService
 from agent_platform.protocols.a2ui.tool import create_emit_a2ui_tool
 from agent_platform.runtime.worker import WorkerRuntime
+from agent_platform.security.audit import AuditService
+from agent_platform.security.database import SecurityDatabase
+from agent_platform.security.models import Role
+from agent_platform.security.oidc import OIDCVerifier
+from agent_platform.security.passwords import PasswordService
+from agent_platform.security.rate_limit import LoginRateLimiter
+from agent_platform.security.service import IdentityService
+from agent_platform.security.tokens import TokenService
 
 
 async def _setup_checkpointer_once(
@@ -123,10 +131,57 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     checkpointer = await checkpointer_context.__aenter__()
     store_context = AsyncPostgresStore.from_conn_string(settings.postgres_url)
     postgres_store = await store_context.__aenter__()
+    security_database = SecurityDatabase(settings.postgres_url)
 
     try:
         await _setup_checkpointer_once(redis=redis, checkpointer=checkpointer)
         await _setup_postgres_store_once(redis=redis, store=postgres_store)
+        if settings.security_auto_create_tables:
+            await security_database.setup()
+        else:
+            await security_database.ping()
+
+        audit_service = AuditService(security_database.sessions)
+        token_service = TokenService(
+            secret_key=settings.jwt_secret_key,
+            algorithm=settings.jwt_algorithm,
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            access_minutes=settings.access_token_expire_minutes,
+            refresh_days=settings.refresh_token_expire_days,
+        )
+        identity_service = IdentityService(
+            sessions=security_database.sessions,
+            passwords=PasswordService(),
+            tokens=token_service,
+            audit=audit_service,
+        )
+        login_rate_limiter = LoginRateLimiter(
+            redis=redis,
+            attempts=settings.login_rate_limit_attempts,
+            window_seconds=settings.login_rate_limit_window_seconds,
+        )
+        await identity_service.bootstrap_admin(
+            username=settings.bootstrap_admin_username,
+            password=settings.bootstrap_admin_password,
+            email=settings.bootstrap_admin_email,
+            display_name=settings.bootstrap_admin_display_name,
+        )
+        oidc_verifier = None
+        if settings.auth_mode in {"oidc", "hybrid"}:
+            oidc_verifier = OIDCVerifier(
+                jwks_url=settings.oidc_jwks_url or "",
+                issuer=settings.oidc_issuer or "",
+                audience=settings.oidc_audience or "",
+                algorithms=settings.oidc_algorithms,
+                username_claim=settings.oidc_username_claim,
+                display_name_claim=settings.oidc_display_name_claim,
+                role_claim=settings.oidc_role_claim,
+                role_mapping={
+                    key: Role(value)
+                    for key, value in settings.oidc_role_mapping.items()
+                },
+            )
 
         a2a_resources = getattr(app.state, "a2a_resources", None)
         if a2a_resources is not None:
@@ -255,6 +310,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             provider=agent_provider,
             mcp_registry=mcp_registry,
             a2a_remotes=a2a_remotes,
+            audit=audit_service,
         )
         worker = WorkerRuntime(
             agent_provider=agent_provider,
@@ -297,6 +353,12 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             a2ui_catalogs=a2ui_catalogs,
             a2a_remotes=a2a_remotes,
             a2a_client=a2a_client,
+            audit_service=audit_service,
+            security_database=security_database,
+            identity_service=identity_service,
+            token_service=token_service,
+            login_rate_limiter=login_rate_limiter,
+            oidc_verifier=oidc_verifier,
         )
         await worker.start()
         app.state.container = container
@@ -323,6 +385,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         a2a_resources = getattr(app.state, "a2a_resources", None)
         if a2a_resources is not None and a2a_resources.database_engine is not None:
             await a2a_resources.database_engine.dispose()
+        await security_database.close()
         await store_context.__aexit__(None, None, None)
         await checkpointer_context.__aexit__(None, None, None)
         await redis.aclose()

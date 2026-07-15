@@ -12,9 +12,11 @@ from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from sqlalchemy.exc import SAWarning
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.core.config import Settings
+from agent_platform.protocols.a2a.auth import A2ABearerAuthMiddleware
 from agent_platform.protocols.a2a.executor import PlatformAgentExecutor
 from agent_platform.protocols.a2ui.models import A2UI_MIME_TYPE
 
@@ -49,7 +51,7 @@ def create_a2a_application(
     card = AgentCard(
         name=settings.a2a_agent_name,
         description=settings.a2a_agent_description,
-        version="0.5.0",
+        version="1.0.0",
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain", A2UI_MIME_TYPE],
         capabilities=AgentCapabilities(streaming=True),
@@ -74,8 +76,13 @@ def create_a2a_application(
         agent_card=card,
     )
     routes = [*create_agent_card_routes(card), *create_jsonrpc_routes(handler, "/")]
+    middleware = []
+    if settings.a2a_auth_mode == "bearer":
+        middleware.append(
+            Middleware(A2ABearerAuthMiddleware, tokens=settings.a2a_bearer_tokens)
+        )
     return A2AApplicationResources(
-        app=Starlette(routes=routes),
+        app=Starlette(routes=routes, middleware=middleware),
         task_store=task_store,
         database_engine=database_engine,
     )

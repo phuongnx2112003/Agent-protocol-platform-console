@@ -2,18 +2,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from agent_platform.bootstrap.container import ApplicationContainer
-from agent_platform.core.errors import (
-    AgentDefinitionNotFoundError,
-    AgentMismatchError,
-    StaleRunError,
-    ThreadStartBusyError,
-)
 from agent_platform.domain.models import CancelResponse, MessageRequest, MessageResponse
+from agent_platform.security.dependencies import require_permission
+from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(prefix="/api/v1", tags=["Conversations"])
 
@@ -24,17 +21,13 @@ router = APIRouter(prefix="/api/v1", tags=["Conversations"])
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def submit_message(
-    thread_id: str, payload: MessageRequest, request: Request
+    thread_id: str,
+    payload: MessageRequest,
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> MessageResponse:
     container: ApplicationContainer = request.app.state.container
-    try:
-        return await container.coordinator.submit(thread_id=thread_id, request=payload)
-    except (StaleRunError, AgentMismatchError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except AgentDefinitionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ThreadStartBusyError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return await container.coordinator.submit(thread_id=thread_id, request=payload)
 
 
 @router.post(
@@ -42,13 +35,21 @@ async def submit_message(
     response_model=CancelResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
-async def cancel_thread(thread_id: str, request: Request) -> CancelResponse:
+async def cancel_thread(
+    thread_id: str,
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+) -> CancelResponse:
     container: ApplicationContainer = request.app.state.container
     return await container.coordinator.cancel(thread_id=thread_id)
 
 
 @router.get("/threads/{thread_id}/status")
-async def thread_status(thread_id: str, request: Request) -> dict[str, object]:
+async def thread_status(
+    thread_id: str,
+    request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
     return await container.coordinator.get_status(thread_id=thread_id)
 
@@ -57,6 +58,7 @@ async def thread_status(thread_id: str, request: Request) -> dict[str, object]:
 async def stream_events(
     thread_id: str,
     request: Request,
+    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
     last_event_id: str | None = Query(default=None),
 ) -> StreamingResponse:
     container: ApplicationContainer = request.app.state.container

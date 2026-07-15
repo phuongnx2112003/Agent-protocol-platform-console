@@ -11,6 +11,7 @@ from agent_platform.application.agents.definitions import (
     FileAgentDefinitionRepository,
 )
 from agent_platform.application.agents.mcp import MCPServerRegistry
+from agent_platform.core.errors import ResourceConflictError
 from agent_platform.protocols.a2a.remotes import A2ARemoteRegistry
 
 
@@ -135,7 +136,7 @@ async def test_save_agent_version_atomically(tmp_path: Path) -> None:
 async def test_save_existing_agent_requires_overwrite(tmp_path: Path) -> None:
     service, _, _ = await create_service(tmp_path)
 
-    with pytest.raises(FileExistsError):
+    with pytest.raises(ResourceConflictError):
         await service.save_agent(make_definition(1), overwrite=False)
 
 
@@ -149,3 +150,9 @@ async def test_delete_agent_keeps_other_version(tmp_path: Path) -> None:
     assert [(item.agent_id, item.version) for item in await repository.list_all()] == [
         ("default", 2)
     ]
+
+
+def test_ensure_unique_is_linear_and_reports_duplicates() -> None:
+    values = [f"item-{index}" for index in range(10_000)] + ["item-42"]
+    with pytest.raises(ValueError, match="item-42"):
+        ConfigurationAdminService._ensure_unique(values, "test")
