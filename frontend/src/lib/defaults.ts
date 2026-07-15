@@ -1,0 +1,61 @@
+import type { AgentDefinition, MCPDefinition, ModelDefinition } from '@/types'
+
+export const emptyModel = (): ModelDefinition => ({
+  registry_name: null,
+  model_name: 'gpt-4.1-mini',
+  base_url: 'https://api.openai.com/v1',
+  api_key_secret: 'OPENAI_API_KEY',
+  timeout_seconds: 120,
+  max_retries: 2,
+  temperature: 0.1,
+  extra: {},
+})
+
+export const emptyMcp = (): MCPDefinition => ({
+  server_names: [],
+  tool_allowlist: [],
+  tool_denylist: [],
+  handle_tool_errors: true,
+  tool_name_prefix: false,
+})
+
+export const emptyAgent = (): AgentDefinition => ({
+  agent_id: 'new-agent',
+  version: 1,
+  name: 'New Agent',
+  description: '',
+  system_prompt: 'You are a reliable AI agent.',
+  model: emptyModel(),
+  tool_names: [],
+  mcp: emptyMcp(),
+  middleware: [],
+  subagents: [],
+  registered_subagent_names: [],
+  skills: [],
+  memory: [],
+  permissions: [],
+  backend: {
+    kind: 'state',
+    root_dir: null,
+    virtual_mode: true,
+    env: {},
+    env_from_secrets: {},
+    namespace: ['filesystem'],
+    namespace_context_keys: [],
+    registry_name: null,
+    default: null,
+    routes: {},
+  },
+  interrupt_on: {},
+  response_format: null,
+  state_schema_name: 'platform_state',
+  context_schema_name: 'default_context',
+  checkpointer_name: 'postgres',
+  store_name: 'memory',
+  debug: false,
+  graph_name: null,
+  cache_name: 'memory',
+  seed_files: [],
+  enabled: true,
+  tags: [],
+})

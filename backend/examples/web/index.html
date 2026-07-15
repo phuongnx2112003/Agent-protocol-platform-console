@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AG-UI + A2UI Client</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 32px auto; padding: 0 16px; }
+    textarea, select, button { font: inherit; }
+    textarea { width: 100%; min-height: 90px; }
+    #chat, .surface { border: 1px solid #ddd; padding: 16px; margin-top: 16px; min-height: 80px; }
+    .card { border: 1px solid #ccc; border-radius: 10px; padding: 14px; margin: 8px 0; }
+    .row { display: flex; gap: 12px; align-items: center; }
+    .column { display: flex; flex-direction: column; gap: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Agent Protocol Platform</h1>
+  <div class="row">
+    <select id="agent"><option value="default">default</option><option value="research">research</option></select>
+    <select id="mode">
+      <option value="auto">auto</option>
+      <option value="merge_current">merge_current</option>
+      <option value="answer_separately">answer_separately</option>
+      <option value="latest_only">latest_only</option>
+    </select>
+  </div>
+  <textarea id="input">Hãy phân tích kiến trúc của một nền tảng AI Agent và hiển thị kết quả bằng card.</textarea>
+  <button id="send">Gửi qua AG-UI</button>
+  <div id="chat"></div>
+  <div id="surfaces"></div>
+
+<script>
+const threadId = `web-${crypto.randomUUID()}`;
+const surfaces = new Map();
+
+function getSurface(surfaceId) {
+  let surface = surfaces.get(surfaceId);
+  if (!surface) {
+    const mount = document.createElement('section');
+    mount.className = 'surface';
+    mount.dataset.surfaceId = surfaceId;
+    document.querySelector('#surfaces').appendChild(mount);
+    surface = { mount, components: new Map(), dataModel: {} };
+    surfaces.set(surfaceId, surface);
+  }
+  return surface;
+}
+
+function renderA2UI(message) {
+  if (message.version !== 'v0.9.1') throw new Error(`Unsupported A2UI version: ${message.version}`);
+  if (message.createSurface) {
+    const {surfaceId} = message.createSurface;
+    if (surfaces.has(surfaceId)) throw new Error(`Surface ${surfaceId} already exists`);
+    getSurface(surfaceId);
+    return;
+  }
+  if (message.updateComponents) {
+    const {surfaceId, components} = message.updateComponents;
+    const surface = getSurface(surfaceId);
+    for (const component of components) surface.components.set(component.id, component);
+    renderSurface(surfaceId);
+    return;
+  }
+  if (message.updateDataModel) {
+    const {surfaceId, path = '/', value} = message.updateDataModel;
+    const surface = getSurface(surfaceId);
+    if (path === '/') surface.dataModel = value || {};
+    else surface.dataModel[path] = value;
+    renderSurface(surfaceId);
+    return;
+  }
+  if (message.deleteSurface) {
+    const surface = surfaces.get(message.deleteSurface.surfaceId);
+    surface?.mount.remove();
+    surfaces.delete(message.deleteSurface.surfaceId);
+  }
+}
+
+function renderSurface(surfaceId) {
+  const surface = surfaces.get(surfaceId);
+  if (!surface) return;
+  const root = buildComponent(surfaceId, 'root');
+  surface.mount.replaceChildren(root || document.createTextNode('Waiting for root component...'));
+}
+
+function buildComponent(surfaceId, id) {
+  const surface = surfaces.get(surfaceId);
+  const spec = surface?.components.get(id);
+  if (!spec) return null;
+
+  const node = document.createElement('div');
+  if (spec.component === 'Card') node.className = 'card';
+  if (spec.component === 'Row') node.className = 'row';
+  if (spec.component === 'Column') node.className = 'column';
+  if (spec.component === 'Text') node.textContent = spec.text || '';
+  if (spec.component === 'Progress') node.textContent = `${spec.label || 'Progress'}: ${spec.value || 0}%`;
+  if (spec.component === 'Button') {
+    const button = document.createElement('button');
+    button.textContent = spec.label || 'Action';
+    button.onclick = () => sendA2UIAction(surfaceId, spec).catch(error => alert(error.message));
+    node.appendChild(button);
+  }
+  if (spec.title) {
+    const title = document.createElement('strong');
+    title.textContent = spec.title;
+    node.prepend(title);
+  }
+  for (const childId of spec.children || []) {
+    const child = buildComponent(surfaceId, childId);
+    if (child) node.appendChild(child);
+  }
+  return node;
+}
+
+async function sendA2UIAction(surfaceId, component) {
+  const event = component.action?.event;
+  if (!event?.name) throw new Error('Button has no trusted server action');
+  const surface = surfaces.get(surfaceId);
+  const actionEnvelope = {
+    version: 'v0.9.1',
+    action: {
+      name: event.name,
+      surfaceId,
+      sourceComponentId: component.id,
+      timestamp: new Date().toISOString(),
+      context: event.context || {}
+    }
+  };
+  await streamAGUI({
+    content: `A2UI action: ${event.name}`,
+    forwardedProps: {
+      mode: 'merge_current',
+      agentId: document.querySelector('#agent').value,
+      a2uiAction: actionEnvelope,
+      a2uiDataModel: surface?.dataModel || {}
+    }
+  });
+}
+
+async function send() {
+  document.querySelector('#chat').textContent = '';
+  await streamAGUI({
+    content: document.querySelector('#input').value,
+    forwardedProps: {
+      mode: document.querySelector('#mode').value,
+      agentId: document.querySelector('#agent').value
+    }
+  });
+}
+
+async function streamAGUI({content, forwardedProps}) {
+  const runId = crypto.randomUUID();
+  const response = await fetch('/api/ag-ui', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      threadId,
+      runId,
+      parentRunId: null,
+      state: {},
+      messages: [{id: crypto.randomUUID(), role: 'user', content}],
+      tools: [],
+      context: [],
+      forwardedProps
+    })
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, {stream: true});
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop();
+    for (const frame of frames) {
+      const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
+      if (!dataLine) continue;
+      const event = JSON.parse(dataLine.slice(6));
+      if (event.type === 'TEXT_MESSAGE_CONTENT') document.querySelector('#chat').textContent += event.delta;
+      if (event.type === 'CUSTOM' && event.name === 'a2ui') renderA2UI(event.value);
+      console.log(event);
+    }
+  }
+}
+document.querySelector('#send').onclick = () => send().catch(error => alert(error.message));
+</script>
+</body>
+</html>

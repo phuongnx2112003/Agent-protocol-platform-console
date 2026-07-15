@@ -1,0 +1,33 @@
+{
+  "agent_id": "warehouse-ollama",
+  "version": 1,
+  "name": "Warehouse Operations Agent (Ollama Example)",
+  "description": "Disabled example showing how to configure a local OpenAI-compatible Ollama model and an internal subagent.",
+  "system_prompt": "Bạn là Warehouse Operations Agent. Phân tích luồng kho, AGV, pallet, storage và các ràng buộc vận hành. Khi cần giao diện trực quan, dùng emit_a2ui.",
+  "model": {
+    "model_name": "qwen3:8b",
+    "base_url": "http://host.docker.internal:11434/v1",
+    "api_key_secret": "OLLAMA_API_KEY",
+    "timeout_seconds": 180,
+    "max_retries": 1,
+    "temperature": 0.1
+  },
+  "tool_names": [
+    "emit_a2ui"
+  ],
+  "subagents": [
+    {
+      "name": "simulation-reviewer",
+      "description": "Reviews warehouse simulation assumptions, bottlenecks, deadlocks and resource contention.",
+      "system_prompt": "Bạn là chuyên gia mô phỏng kho và AnyLogic. Kiểm tra routing, resource seizure/release, deadlock, path connectivity và throughput. Trả kết luận ngắn gọn kèm rủi ro.",
+      "tool_names": []
+    }
+  ],
+  "enabled": false,
+  "tags": [
+    "warehouse",
+    "ollama",
+    "example",
+    "a2ui"
+  ]
+}

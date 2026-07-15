@@ -1,0 +1,10 @@
+{
+  "agents": [
+    {
+      "remote_agent_id": "sample-remote",
+      "base_url": "http://host.docker.internal:9000/a2a",
+      "enabled": false,
+      "description": "Enable and replace the URL when a trusted remote A2A server is available."
+    }
+  ]
+}

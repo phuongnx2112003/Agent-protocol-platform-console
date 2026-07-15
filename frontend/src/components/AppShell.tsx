@@ -1,0 +1,58 @@
+import {
+  Activity,
+  Bot,
+  Boxes,
+  Cable,
+  ChevronLeft,
+  ChevronRight,
+  Gauge,
+  LogOut,
+  MessageSquareText,
+  Network,
+  Settings,
+} from 'lucide-react'
+import { NavLink, Outlet } from 'react-router-dom'
+import { useState } from 'react'
+import clsx from 'clsx'
+import { useAuthStore } from '@/store/auth'
+
+const navigation = [
+  { to: '/', label: 'Tổng quan', icon: Gauge, end: true },
+  { to: '/agents', label: 'Agents', icon: Bot },
+  { to: '/mcp', label: 'MCP Servers', icon: Cable },
+  { to: '/a2a', label: 'A2A Remotes', icon: Network },
+  { to: '/playground', label: 'Playground', icon: MessageSquareText },
+  { to: '/protocols', label: 'Protocols', icon: Boxes },
+  { to: '/settings', label: 'Capabilities', icon: Settings },
+]
+
+export function AppShell() {
+  const [collapsed, setCollapsed] = useState(false)
+  const clearAdminKey = useAuthStore((state) => state.clearAdminKey)
+
+  return (
+    <div className={clsx('app-shell', collapsed && 'sidebar-collapsed')}>
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark"><Activity size={22} /></div>
+          <div className="brand-copy"><strong>Agent Console</strong><span>Protocol Platform</span></div>
+        </div>
+        <nav>
+          {navigation.map(({ to, label, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end} className={({ isActive }) => clsx('nav-link', isActive && 'active')}>
+              <Icon size={19} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <button className="nav-link" onClick={clearAdminKey}><LogOut size={19} /><span>Khóa console</span></button>
+          <button className="collapse-button" onClick={() => setCollapsed((value) => !value)}>
+            {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          </button>
+        </div>
+      </aside>
+      <main className="content"><Outlet /></main>
+    </div>
+  )
+}

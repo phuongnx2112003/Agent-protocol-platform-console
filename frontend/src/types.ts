@@ -1,0 +1,172 @@
+export type MessageMode = 'auto' | 'merge_current' | 'answer_separately' | 'latest_only'
+
+export interface HealthResponse {
+  status: string
+  protocols: { a2a: boolean; ag_ui: boolean; a2ui: boolean }
+}
+
+export interface AdminOverview {
+  application: string
+  config_revision: number
+  agents: { definitions: number; enabled: number; identities: number }
+  capabilities: {
+    tools: number
+    middleware: number
+    mcp_servers: number
+    models: number
+    registered_subagents: number
+  }
+  protocols: { a2a: boolean; ag_ui: boolean; a2ui: boolean }
+}
+
+export interface NamedComponentDefinition {
+  name: string
+  config: Record<string, unknown>
+}
+
+export interface ModelDefinition {
+  registry_name?: string | null
+  model_name?: string | null
+  base_url?: string | null
+  api_key_secret?: string | null
+  timeout_seconds: number
+  max_retries: number
+  temperature?: number | null
+  extra: Record<string, unknown>
+}
+
+export interface MCPDefinition {
+  server_names: string[]
+  tool_allowlist: string[]
+  tool_denylist: string[]
+  handle_tool_errors: boolean
+  tool_name_prefix: boolean
+}
+
+export interface PermissionDefinition {
+  operations: Array<'read' | 'write'>
+  paths: string[]
+  mode: 'allow' | 'deny' | 'interrupt'
+}
+
+export interface BackendDefinition {
+  kind: 'state' | 'filesystem' | 'local_shell' | 'store' | 'composite' | 'registry'
+  root_dir?: string | null
+  virtual_mode: boolean
+  env: Record<string, string>
+  env_from_secrets: Record<string, string>
+  namespace: string[]
+  namespace_context_keys: string[]
+  registry_name?: string | null
+  default?: BackendDefinition | null
+  routes: Record<string, BackendDefinition>
+}
+
+export interface ResponseFormatDefinition {
+  registry_name?: string | null
+  json_schema?: Record<string, unknown> | null
+}
+
+export interface SubagentDefinition {
+  name: string
+  description: string
+  system_prompt: string
+  tool_names: string[]
+  mcp: MCPDefinition
+  model?: ModelDefinition | null
+  middleware: NamedComponentDefinition[]
+  skills: string[]
+  permissions: PermissionDefinition[]
+  interrupt_on: Record<string, boolean | Record<string, unknown>>
+  response_format?: ResponseFormatDefinition | null
+}
+
+export interface AgentDefinition {
+  agent_id: string
+  version: number
+  name: string
+  description: string
+  system_prompt: string
+  model: ModelDefinition
+  tool_names: string[]
+  mcp: MCPDefinition
+  middleware: NamedComponentDefinition[]
+  subagents: SubagentDefinition[]
+  registered_subagent_names: string[]
+  skills: string[]
+  memory: string[]
+  permissions: PermissionDefinition[]
+  backend: BackendDefinition
+  interrupt_on: Record<string, boolean | Record<string, unknown>>
+  response_format?: ResponseFormatDefinition | null
+  state_schema_name?: string | null
+  context_schema_name?: string | null
+  checkpointer_name?: string | null
+  store_name?: string | null
+  debug: boolean
+  graph_name?: string | null
+  cache_name?: string | null
+  seed_files: Array<{ virtual_path: string; source_path: string }>
+  enabled: boolean
+  tags: string[]
+}
+
+export interface Capabilities {
+  tools: string[]
+  middleware: string[]
+  mcp_servers: string[]
+  models: string[]
+  response_formats: string[]
+  state_schemas: string[]
+  context_schemas: string[]
+  checkpointers: string[]
+  registered_subagents: string[]
+  stores: string[]
+  caches: string[]
+  registered_backends: string[]
+}
+
+export interface MCPServerDefinition {
+  name: string
+  transport: 'http' | 'streamable_http' | 'sse' | 'stdio'
+  enabled: boolean
+  url?: string | null
+  command?: string | null
+  args: string[]
+  cwd?: string | null
+  env: Record<string, string>
+  env_from_secrets: Record<string, string>
+  headers: Record<string, string>
+  headers_from_secrets: Record<string, { secret_name: string; prefix: string }>
+}
+
+export interface RemoteA2AAgent {
+  remote_agent_id: string
+  base_url: string
+  enabled: boolean
+  description: string
+}
+
+export interface AgentEvent {
+  event_id: string
+  thread_id: string
+  run_id: string | null
+  event_type: string
+  payload: Record<string, any>
+  created_at: string
+}
+
+export interface A2UIComponent {
+  id: string
+  component: 'Column' | 'Row' | 'Card' | 'Text' | 'Button' | 'Progress' | string
+  children?: string[]
+  [key: string]: unknown
+}
+
+export interface A2UISurface {
+  surfaceId: string
+  catalogId: string
+  components: Record<string, A2UIComponent>
+  dataModel: unknown
+  theme?: Record<string, unknown>
+}

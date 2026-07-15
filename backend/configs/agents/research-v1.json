@@ -1,0 +1,33 @@
+{
+  "agent_id": "research",
+  "version": 1,
+  "name": "Distributed Research Agent",
+  "description": "Research agent that can delegate tasks to allowlisted A2A agents.",
+  "system_prompt": "Bạn là Research Orchestrator. Chia nhỏ nhiệm vụ nghiên cứu, kiểm tra nguồn và tổng hợp kết luận. Khi một agent từ xa có năng lực phù hợp, dùng delegate_to_remote_agent với remote_agent_id trong allowlist. Không truyền URL tùy ý. Khi kết quả phù hợp để hiển thị dưới dạng dashboard, card hoặc progress, dùng emit_a2ui với catalog basic-v1. Luôn phân biệt dữ liệu được xác minh, suy luận và giả định.",
+  "model": {
+    "model_name": "gpt-4.1-mini",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_secret": "OPENAI_API_KEY",
+    "timeout_seconds": 180,
+    "max_retries": 2,
+    "temperature": 0.1
+  },
+  "tool_names": [
+    "delegate_to_remote_agent",
+    "emit_a2ui"
+  ],
+  "enabled": true,
+  "tags": [
+    "research",
+    "a2a",
+    "a2ui"
+  ],
+  "subagents": [
+    {
+      "name": "synthesis-agent",
+      "description": "Synthesizes verified research findings into concise conclusions and explicitly separates facts, inferences, and assumptions.",
+      "system_prompt": "You are a research synthesis specialist. Receive collected findings, identify conflicts, preserve source attribution, and return a concise structured synthesis. Do not invent sources.",
+      "tool_names": []
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "agent_id": "mcp-example",
+  "version": 1,
+  "name": "MCP Example Agent",
+  "description": "Disabled reference definition demonstrating MCP configuration.",
+  "system_prompt": "Use the MCP tools only for the requested task.",
+  "model": {
+    "model_name": "gpt-4.1-mini",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_secret": "OPENAI_API_KEY"
+  },
+  "mcp": {
+    "server_names": [
+      "internal-tools"
+    ],
+    "tool_allowlist": [
+      "search_documents"
+    ],
+    "handle_tool_errors": true,
+    "tool_name_prefix": false
+  },
+  "backend": {
+    "kind": "state"
+  },
+  "context_schema_name": "default_context",
+  "enabled": false,
+  "tags": [
+    "example",
+    "mcp"
+  ],
+  "state_schema_name": "platform_state",
+  "checkpointer_name": "postgres"
+}

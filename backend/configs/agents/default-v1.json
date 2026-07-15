@@ -1,0 +1,145 @@
+{
+  "agent_id": "default",
+  "version": 1,
+  "name": "General Engineering Agent",
+  "description": "General-purpose technical agent with configurable Deep Agents capabilities.",
+  "system_prompt": "Bạn là một AI Agent kỹ thuật cấp cao. Hãy lập kế hoạch rõ ràng, sử dụng tool khi cần và ưu tiên yêu cầu mới nhất. Khi người dùng bổ sung yêu cầu sau graceful drain, giữ lại kết quả hợp lệ đã hoàn thành và lập kế hoạch lại. Khi cần trình bày trạng thái, kết quả có cấu trúc hoặc lựa chọn tương tác, hãy gọi tool emit_a2ui. Không tuyên bố side effect đã rollback nếu hệ thống bên ngoài đã thực thi.",
+  "model": {
+    "model_name": "gpt-4.1-mini",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_secret": "OPENAI_API_KEY",
+    "timeout_seconds": 120,
+    "max_retries": 2,
+    "temperature": 0.2,
+    "extra": {}
+  },
+  "tool_names": [
+    "emit_a2ui"
+  ],
+  "mcp": {
+    "server_names": [],
+    "tool_allowlist": [],
+    "tool_denylist": [],
+    "handle_tool_errors": true,
+    "tool_name_prefix": false
+  },
+  "middleware": [
+    {
+      "name": "tool_audit",
+      "config": {
+        "include_args": false,
+        "include_result": false
+      }
+    },
+    {
+      "name": "tool_retry",
+      "config": {
+        "max_retries": 2,
+        "on_failure": "continue",
+        "initial_delay": 0.5,
+        "max_delay": 5.0
+      }
+    },
+    {
+      "name": "model_call_limit",
+      "config": {
+        "run_limit": 20,
+        "exit_behavior": "error"
+      }
+    }
+  ],
+  "subagents": [
+    {
+      "name": "reviewer",
+      "description": "Reviews technical designs and implementations for correctness, security and operability.",
+      "system_prompt": "Review the delegated work. Report concrete defects, risks and recommended fixes.",
+      "tool_names": [],
+      "mcp": {
+        "server_names": [],
+        "tool_name_prefix": false
+      },
+      "middleware": [],
+      "skills": [
+        "/resources/skills/engineering/"
+      ],
+      "permissions": [
+        {
+          "operations": [
+            "write"
+          ],
+          "paths": [
+            "/**"
+          ],
+          "mode": "deny"
+        }
+      ],
+      "interrupt_on": {},
+      "response_format": {
+        "registry_name": "technical_answer"
+      }
+    }
+  ],
+  "skills": [
+    "/resources/skills/"
+  ],
+  "memory": [
+    "/resources/memory/AGENTS.md"
+  ],
+  "permissions": [
+    {
+      "operations": [
+        "read"
+      ],
+      "paths": [
+        "/resources/**",
+        "/workspace/**"
+      ],
+      "mode": "allow"
+    },
+    {
+      "operations": [
+        "write"
+      ],
+      "paths": [
+        "/workspace/**"
+      ],
+      "mode": "interrupt"
+    },
+    {
+      "operations": [
+        "read",
+        "write"
+      ],
+      "paths": [
+        "/**"
+      ],
+      "mode": "deny"
+    }
+  ],
+  "backend": {
+    "kind": "filesystem",
+    "root_dir": ".",
+    "virtual_mode": true
+  },
+  "interrupt_on": {
+    "emit_a2ui": false
+  },
+  "response_format": null,
+  "context_schema_name": "default_context",
+  "store_name": null,
+  "debug": false,
+  "graph_name": "default-engineering-agent",
+  "cache_name": "memory",
+  "seed_files": [],
+  "enabled": true,
+  "tags": [
+    "general",
+    "engineering",
+    "a2ui",
+    "skills",
+    "memory"
+  ],
+  "registered_subagent_names": [],
+  "state_schema_name": "platform_state",
+  "checkpointer_name": "postgres"
+}

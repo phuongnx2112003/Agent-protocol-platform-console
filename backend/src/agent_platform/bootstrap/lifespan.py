@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import FastAPI
+from langgraph.cache.memory import InMemoryCache
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.store.memory import InMemoryStore
+from redis.asyncio import Redis
+
+from agent_platform.application.agents.admin import ConfigurationAdminService
+from agent_platform.application.agents.backends import BackendFactory
+from agent_platform.application.agents.components import (
+    BackendRegistry,
+    CacheRegistry,
+    CheckpointerRegistry,
+    ContextSchemaRegistry,
+    DefaultAgentContext,
+    ModelRegistry,
+    ResponseFormatRegistry,
+    StateSchemaRegistry,
+    StoreRegistry,
+    SubagentRegistry,
+    TechnicalAnswer,
+)
+from agent_platform.application.agents.definitions import FileAgentDefinitionRepository
+from agent_platform.application.agents.mcp import MCPServerRegistry, MCPToolProvider
+from agent_platform.application.agents.middleware import (
+    MiddlewareRegistry,
+    create_model_call_limit_middleware,
+    create_tool_audit_middleware,
+    create_tool_call_limit_middleware,
+    create_tool_retry_middleware,
+)
+from agent_platform.application.agents.provider import (
+    AgentProvider,
+    DynamicAgentFactory,
+    SecretResolver,
+)
+from agent_platform.application.agents.state_schemas import PlatformAgentState
+from agent_platform.application.agents.tools import ToolRegistry
+from agent_platform.application.agents.validation import AgentDefinitionValidator
+from agent_platform.application.conversation.coordinator import ConversationCoordinator
+from agent_platform.application.conversation.policy import MessagePolicyResolver
+from agent_platform.bootstrap.container import ApplicationContainer
+from agent_platform.core.config import get_settings
+from agent_platform.infrastructure.redis.event_store import RedisEventStore
+from agent_platform.infrastructure.redis.keys import (
+    CHECKPOINTER_READY_KEY,
+    CHECKPOINTER_SETUP_LOCK_KEY,
+)
+from agent_platform.infrastructure.redis.run_repository import RedisRunRepository
+from agent_platform.protocols.a2a.client import A2AClientService
+from agent_platform.protocols.a2a.remotes import A2ARemoteRegistry
+from agent_platform.protocols.a2a.tool import create_delegate_to_a2a_tool
+from agent_platform.protocols.a2ui.catalog import A2UICatalogRegistry
+from agent_platform.protocols.a2ui.service import A2UIService
+from agent_platform.protocols.a2ui.tool import create_emit_a2ui_tool
+from agent_platform.runtime.worker import WorkerRuntime
+
+
+async def _setup_checkpointer_once(
+    *, redis: Redis, checkpointer: AsyncPostgresSaver
+) -> None:
+    if await redis.get(CHECKPOINTER_READY_KEY) == "1":
+        return
+    token = uuid4().hex
+    acquired = bool(
+        await redis.set(CHECKPOINTER_SETUP_LOCK_KEY, token, nx=True, ex=60)
+    )
+    if acquired:
+        try:
+            await checkpointer.setup()
+            await redis.set(CHECKPOINTER_READY_KEY, "1")
+            return
+        finally:
+            if await redis.get(CHECKPOINTER_SETUP_LOCK_KEY) == token:
+                await redis.delete(CHECKPOINTER_SETUP_LOCK_KEY)
+
+    for _ in range(300):
+        if await redis.get(CHECKPOINTER_READY_KEY) == "1":
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError("Timed out waiting for PostgreSQL checkpointer setup")
+
+
+@asynccontextmanager
+async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    await redis.ping()
+    checkpointer_context = AsyncPostgresSaver.from_conn_string(settings.postgres_url)
+    checkpointer = await checkpointer_context.__aenter__()
+
+    try:
+        await _setup_checkpointer_once(redis=redis, checkpointer=checkpointer)
+
+        repository = RedisRunRepository(redis)
+        event_store = RedisEventStore(
+            redis, max_length=settings.event_stream_max_length
+        )
+        a2ui_catalogs = A2UICatalogRegistry()
+        a2ui_service = A2UIService(
+            redis=redis,
+            event_store=event_store,
+            catalogs=a2ui_catalogs,
+        )
+
+        a2a_remotes = A2ARemoteRegistry(settings.a2a_remotes_file)
+        await a2a_remotes.load()
+        a2a_client = A2AClientService(a2a_remotes)
+
+        tool_registry = ToolRegistry()
+        if settings.a2ui_enabled:
+            tool_registry.register("emit_a2ui", create_emit_a2ui_tool(a2ui_service))
+        if settings.a2a_enabled:
+            tool_registry.register(
+                "delegate_to_remote_agent",
+                create_delegate_to_a2a_tool(a2a_client),
+            )
+
+        middleware_registry = MiddlewareRegistry()
+        middleware_registry.register("tool_audit", create_tool_audit_middleware)
+        middleware_registry.register("tool_retry", create_tool_retry_middleware)
+        middleware_registry.register(
+            "model_call_limit", create_model_call_limit_middleware
+        )
+        middleware_registry.register(
+            "tool_call_limit", create_tool_call_limit_middleware
+        )
+
+        mcp_registry = MCPServerRegistry(settings.mcp_servers_file)
+        await mcp_registry.load()
+        mcp_tool_provider = MCPToolProvider(mcp_registry)
+
+        models = ModelRegistry()
+
+        response_formats = ResponseFormatRegistry()
+        response_formats.register("technical_answer", TechnicalAnswer)
+
+        state_schemas = StateSchemaRegistry()
+        state_schemas.register("platform_state", PlatformAgentState)
+
+        context_schemas = ContextSchemaRegistry()
+        context_schemas.register("default_context", DefaultAgentContext)
+
+        checkpointers = CheckpointerRegistry()
+        checkpointers.register("postgres", checkpointer)
+
+        registered_subagents = SubagentRegistry()
+        registered_subagents.register(
+            "read_only_reviewer",
+            {
+                "name": "read-only-reviewer",
+                "description": "Reviews delegated work without write permissions.",
+                "system_prompt": (
+                    "Review the delegated result for correctness, security, "
+                    "reliability and maintainability."
+                ),
+                "tools": [],
+            },
+        )
+
+        stores = StoreRegistry()
+        stores.register("memory", InMemoryStore())
+
+        caches = CacheRegistry()
+        caches.register("memory", InMemoryCache())
+
+        backends = BackendRegistry()
+        secret_resolver = SecretResolver()
+        backend_factory = BackendFactory(
+            registry=backends,
+            secret_resolver=secret_resolver,
+        )
+
+        validator = AgentDefinitionValidator(
+            tool_registry=tool_registry,
+            middleware_registry=middleware_registry,
+            mcp_registry=mcp_registry,
+            models=models,
+            response_formats=response_formats,
+            state_schemas=state_schemas,
+            context_schemas=context_schemas,
+            checkpointers=checkpointers,
+            stores=stores,
+            caches=caches,
+            backends=backends,
+            subagents=registered_subagents,
+            seed_files_root=settings.agent_assets_root,
+        )
+        definitions = FileAgentDefinitionRepository(settings.agent_definitions_dir)
+        await definitions.load(validator=validator.validate)
+
+        factory = DynamicAgentFactory(
+            default_checkpointer=checkpointer,
+            checkpointers=checkpointers,
+            tool_registry=tool_registry,
+            middleware_registry=middleware_registry,
+            mcp_tool_provider=mcp_tool_provider,
+            backend_factory=backend_factory,
+            models=models,
+            response_formats=response_formats,
+            state_schemas=state_schemas,
+            context_schemas=context_schemas,
+            stores=stores,
+            caches=caches,
+            subagents=registered_subagents,
+            secret_resolver=secret_resolver,
+        )
+        agent_provider = AgentProvider(repository=definitions, factory=factory)
+        config_admin = ConfigurationAdminService(
+            redis=redis,
+            definitions=definitions,
+            validator=validator,
+            provider=agent_provider,
+            mcp_registry=mcp_registry,
+            a2a_remotes=a2a_remotes,
+        )
+        worker = WorkerRuntime(
+            agent_provider=agent_provider,
+            repository=repository,
+            event_store=event_store,
+            settings=settings,
+        )
+        coordinator = ConversationCoordinator(
+            repository=repository,
+            event_store=event_store,
+            worker=worker,
+            agent_provider=agent_provider,
+            policy=MessagePolicyResolver(),
+            settings=settings,
+        )
+        container = ApplicationContainer(
+            settings=settings,
+            redis=redis,
+            repository=repository,
+            event_store=event_store,
+            agent_definitions=definitions,
+            agent_provider=agent_provider,
+            tool_registry=tool_registry,
+            middleware_registry=middleware_registry,
+            mcp_registry=mcp_registry,
+            model_registry=models,
+            response_formats=response_formats,
+            state_schemas=state_schemas,
+            context_schemas=context_schemas,
+            checkpointer_registry=checkpointers,
+            registered_subagents=registered_subagents,
+            store_registry=stores,
+            cache_registry=caches,
+            backend_registry=backends,
+            definition_validator=validator,
+            config_admin=config_admin,
+            coordinator=coordinator,
+            worker=worker,
+            a2ui_service=a2ui_service,
+            a2ui_catalogs=a2ui_catalogs,
+            a2a_remotes=a2a_remotes,
+            a2a_client=a2a_client,
+        )
+        await worker.start()
+        app.state.container = container
+
+        async def watch_configuration_revision() -> None:
+            revision = await config_admin.current_revision()
+            while True:
+                await asyncio.sleep(2)
+                revision = await config_admin.reload_if_revision_changed(revision)
+
+        config_watch_task = asyncio.create_task(
+            watch_configuration_revision(),
+            name="agent-config-revision-watcher",
+        )
+        try:
+            yield
+        finally:
+            config_watch_task.cancel()
+            await asyncio.gather(config_watch_task, return_exceptions=True)
+    finally:
+        container = getattr(app.state, "container", None)
+        if container is not None:
+            await container.worker.stop()
+        await checkpointer_context.__aexit__(None, None, None)
+        await redis.aclose()

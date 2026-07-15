@@ -1,0 +1,27 @@
+{
+  "servers": [
+    {
+      "name": "local-filesystem",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/workspace"
+      ],
+      "enabled": false
+    },
+    {
+      "name": "internal-tools",
+      "transport": "http",
+      "url": "http://host.docker.internal:9000/mcp",
+      "headers_from_secrets": {
+        "Authorization": {
+          "secret_name": "INTERNAL_MCP_TOKEN",
+          "prefix": "Bearer "
+        }
+      },
+      "enabled": false
+    }
+  ]
+}
