@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bot, CircleStop, RotateCcw, Send, TerminalSquare } from 'lucide-react'
+import { Bot, BrainCircuit, CircleStop, RotateCcw, Send, TerminalSquare } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { A2UIRenderer } from '@/components/A2UIRenderer'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui'
@@ -8,7 +8,7 @@ import { API_BASE_URL, api, ApiError } from '@/lib/api'
 import type { A2UIComponent, A2UISurface, AgentEvent, MessageMode } from '@/types'
 
 const eventTypes = [
-  'run_started', 'message_chunk', 'graph_update', 'run_completed', 'run_failed',
+  'run_started', 'reasoning_chunk', 'message_chunk', 'graph_update', 'run_completed', 'run_failed',
   'run_cancelled', 'drain_requested', 'run_drained', 'command_applied',
   'command_accepted', 'message_queued', 'thread_idle', 'a2ui_message',
   'a2ui_action_received', 'command_rejected', 'run_orphaned',
@@ -24,6 +24,7 @@ export function PlaygroundPage() {
   const [contextText, setContextText] = useState('{\n  "user_id": "console-user",\n  "tenant_id": "local"\n}')
   const [events, setEvents] = useState<AgentEvent[]>([])
   const [assistantText, setAssistantText] = useState('')
+  const [reasoningText, setReasoningText] = useState('')
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
@@ -37,6 +38,7 @@ export function PlaygroundPage() {
   useEffect(() => {
     setEvents([])
     setAssistantText('')
+    setReasoningText('')
     setSurfaces({})
     sourceRef.current?.close()
     const source = new EventSource(`${API_BASE_URL}/api/v1/threads/${encodeURIComponent(threadId)}/events`)
@@ -62,6 +64,10 @@ export function PlaygroundPage() {
       setStatus('running')
       setActiveRunId(event.run_id)
     }
+    if (event.event_type === 'reasoning_chunk') {
+      const chunk = contentToText(event.payload.content)
+      if (chunk) setReasoningText((value) => value + chunk)
+    }
     if (event.event_type === 'message_chunk') {
       const chunk = contentToText(event.payload.content)
       if (chunk) setAssistantText((value) => value + chunk)
@@ -81,7 +87,10 @@ export function PlaygroundPage() {
   const send = async () => {
     if (!selectedAgent || !content.trim()) return
     setError('')
-    if (status !== 'running' && status !== 'draining') setAssistantText('')
+    if (status !== 'running' && status !== 'draining') {
+      setAssistantText('')
+      setReasoningText('')
+    }
     try {
       const context = JSON.parse(contextText) as Record<string, unknown>
       const response = await api.submitMessage(threadId, {
@@ -142,9 +151,15 @@ export function PlaygroundPage() {
         </Card>
 
         <div className="playground-output">
+          <Card className="reasoning-output">
+            <details open={Boolean(reasoningText)}>
+              <summary><span><BrainCircuit size={18} />Model reasoning</span><Badge>{reasoningText.length} chars</Badge></summary>
+              <div className="reasoning-message">{reasoningText || <span className="muted">Provider chưa trả reasoning, hoặc model không hỗ trợ xuất reasoning.</span>}</div>
+            </details>
+          </Card>
           <Card className="chat-output">
             <div className="card-header"><h2><Bot size={18} />Assistant output</h2><Badge>{assistantText.length} chars</Badge></div>
-            <div className="assistant-message">{assistantText || <span className="muted">Token stream sẽ hiển thị tại đây.</span>}</div>
+            <div className="assistant-message">{assistantText || <span className="muted">Answer token stream sẽ hiển thị tại đây.</span>}</div>
           </Card>
           {Object.values(surfaces).map((surface) => <A2UIRenderer key={surface.surfaceId} surface={surface} onAction={(component, action) => void submitAction(surface, component, action)} />)}
           <Card>

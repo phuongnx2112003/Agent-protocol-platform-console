@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -65,6 +65,23 @@ class Settings(BaseSettings):
         gt=0,
         le=86_400,
     )
+    a2a_task_store_backend: str = Field(
+        default="postgres", alias="A2A_TASK_STORE_BACKEND", pattern="^(postgres|memory)$"
+    )
+    allow_in_memory_a2a_task_store: bool = Field(
+        default=False, alias="ALLOW_IN_MEMORY_A2A_TASK_STORE"
+    )
+    a2a_database_url: str | None = Field(default=None, alias="A2A_DATABASE_URL")
+    a2a_task_table_name: str = Field(
+        default="a2a_tasks", alias="A2A_TASK_TABLE_NAME", pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$"
+    )
+    a2a_task_create_table: bool = Field(default=True, alias="A2A_TASK_CREATE_TABLE")
+    a2a_database_pool_size: int = Field(
+        default=5, alias="A2A_DATABASE_POOL_SIZE", ge=1, le=100
+    )
+    a2a_database_max_overflow: int = Field(
+        default=10, alias="A2A_DATABASE_MAX_OVERFLOW", ge=0, le=200
+    )
 
     ag_ui_enabled: bool = Field(default=True, alias="AG_UI_ENABLED")
     a2ui_enabled: bool = Field(default=True, alias="A2UI_ENABLED")
@@ -80,6 +97,18 @@ class Settings(BaseSettings):
         default=10_000, alias="EVENT_STREAM_MAX_LENGTH", ge=100, le=1_000_000
     )
     command_block_ms: int = Field(default=5_000, alias="COMMAND_BLOCK_MS", ge=100, le=60_000)
+
+    @model_validator(mode="after")
+    def validate_durable_a2a_store(self) -> Settings:
+        if (
+            self.a2a_task_store_backend == "memory"
+            and not self.allow_in_memory_a2a_task_store
+        ):
+            raise ValueError(
+                "In-memory A2A task storage is disabled. Set "
+                "ALLOW_IN_MEMORY_A2A_TASK_STORE=true only for disposable local tests."
+            )
+        return self
 
     @field_validator("cors_origins", mode="before")
     @classmethod

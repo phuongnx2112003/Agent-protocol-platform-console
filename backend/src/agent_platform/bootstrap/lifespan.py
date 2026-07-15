@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from langgraph.cache.memory import InMemoryCache
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langgraph.store.memory import InMemoryStore
+from langgraph.store.postgres import AsyncPostgresStore
 from redis.asyncio import Redis
 
 from agent_platform.application.agents.admin import ConfigurationAdminService
@@ -51,6 +51,8 @@ from agent_platform.infrastructure.redis.event_store import RedisEventStore
 from agent_platform.infrastructure.redis.keys import (
     CHECKPOINTER_READY_KEY,
     CHECKPOINTER_SETUP_LOCK_KEY,
+    POSTGRES_STORE_READY_KEY,
+    POSTGRES_STORE_SETUP_LOCK_KEY,
 )
 from agent_platform.infrastructure.redis.run_repository import RedisRunRepository
 from agent_platform.protocols.a2a.client import A2AClientService
@@ -87,6 +89,31 @@ async def _setup_checkpointer_once(
     raise RuntimeError("Timed out waiting for PostgreSQL checkpointer setup")
 
 
+async def _setup_postgres_store_once(
+    *, redis: Redis, store: AsyncPostgresStore
+) -> None:
+    if await redis.get(POSTGRES_STORE_READY_KEY) == "1":
+        return
+    token = uuid4().hex
+    acquired = bool(
+        await redis.set(POSTGRES_STORE_SETUP_LOCK_KEY, token, nx=True, ex=60)
+    )
+    if acquired:
+        try:
+            await store.setup()
+            await redis.set(POSTGRES_STORE_READY_KEY, "1")
+            return
+        finally:
+            if await redis.get(POSTGRES_STORE_SETUP_LOCK_KEY) == token:
+                await redis.delete(POSTGRES_STORE_SETUP_LOCK_KEY)
+
+    for _ in range(300):
+        if await redis.get(POSTGRES_STORE_READY_KEY) == "1":
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError("Timed out waiting for PostgreSQL store setup")
+
+
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -94,9 +121,18 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     await redis.ping()
     checkpointer_context = AsyncPostgresSaver.from_conn_string(settings.postgres_url)
     checkpointer = await checkpointer_context.__aenter__()
+    store_context = AsyncPostgresStore.from_conn_string(settings.postgres_url)
+    postgres_store = await store_context.__aenter__()
 
     try:
         await _setup_checkpointer_once(redis=redis, checkpointer=checkpointer)
+        await _setup_postgres_store_once(redis=redis, store=postgres_store)
+
+        a2a_resources = getattr(app.state, "a2a_resources", None)
+        if a2a_resources is not None:
+            initializer = getattr(a2a_resources.task_store, "initialize", None)
+            if initializer is not None:
+                await initializer()
 
         repository = RedisRunRepository(redis)
         event_store = RedisEventStore(
@@ -165,7 +201,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
 
         stores = StoreRegistry()
-        stores.register("memory", InMemoryStore())
+        stores.register("postgres", postgres_store)
 
         caches = CacheRegistry()
         caches.register("memory", InMemoryCache())
@@ -284,5 +320,9 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         container = getattr(app.state, "container", None)
         if container is not None:
             await container.worker.stop()
+        a2a_resources = getattr(app.state, "a2a_resources", None)
+        if a2a_resources is not None and a2a_resources.database_engine is not None:
+            await a2a_resources.database_engine.dispose()
+        await store_context.__aexit__(None, None, None)
         await checkpointer_context.__aexit__(None, None, None)
         await redis.aclose()

@@ -44,3 +44,13 @@ pytest -q
 cp .env.example .env
 docker compose up --build
 ```
+
+
+## Rebuilt reasoning and durability validation
+
+- Backend Ruff: passed.
+- Backend Pytest: 39 passed.
+- Python compileall: passed.
+- A2A default task store: DatabaseTaskStore.
+- In-memory A2A store: rejected unless explicitly opted in.
+- Reasoning normalization: custom and standard content-block tests passed.

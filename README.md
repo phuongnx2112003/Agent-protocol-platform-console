@@ -146,3 +146,16 @@ server thật trước khi triển khai production.
 nên thay bằng OAuth2/OIDC, RBAC, audit log, CSRF strategy, reverse proxy TLS và
 network policy. Không nhập secret value vào agent JSON; chỉ lưu tên biến môi trường
 như `OPENAI_API_KEY` hoặc `INTERNAL_MCP_TOKEN`.
+
+## Reasoning stream and durable A2A tasks
+
+The rebuilt version supports a dedicated `ollama_native` model adapter for
+Ollama-style `/api/chat` reasoning streams and provider-neutral reasoning blocks
+from standard LangChain integrations. Reasoning is emitted as
+`reasoning_chunk`, shown separately in the Admin Console, and transported over
+AG-UI as `platform.reasoning.chunk`.
+
+A2A task state is PostgreSQL-backed by default through the official
+`DatabaseTaskStore`; LangGraph checkpoints and long-term Store data are also
+PostgreSQL-backed. See
+[`backend/docs/model-providers-and-durability.md`](backend/docs/model-providers-and-durability.md).

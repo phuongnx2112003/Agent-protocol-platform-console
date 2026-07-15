@@ -132,3 +132,19 @@ def test_model_source_must_be_unambiguous() -> None:
 
     with pytest.raises(ValidationError):
         AgentDefinition.model_validate(value)
+
+
+def test_ollama_native_model_can_enable_reasoning_without_api_key() -> None:
+    value = _definition(1)
+    value["model"] = {
+        "adapter": "ollama_native",
+        "model_name": "qwen3:8b",
+        "base_url": "http://localhost:11434",
+        "enable_thinking": True,
+    }
+
+    definition = AgentDefinition.model_validate(value)
+
+    assert definition.model.adapter.value == "ollama_native"
+    assert definition.model.enable_thinking is True
+    assert definition.model.api_key_secret is None

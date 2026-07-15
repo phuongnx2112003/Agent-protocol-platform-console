@@ -4,10 +4,21 @@ from typing import Any
 
 from agent_platform.runtime.json_utils import json_safe
 
+_REASONING_TYPES = {"reasoning", "thinking", "analysis"}
+_REASONING_KEYS = (
+    "reasoning_content",
+    "reasoning_delta",
+    "reasoning",
+    "thinking",
+    "analysis",
+)
 
-def normalize_stream_item(item: Any) -> tuple[str, dict[str, Any]]:
+
+def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Normalize LangGraph stream items into provider-neutral platform events."""
+
     if not isinstance(item, dict):
-        return "agent_chunk", {"data": json_safe(item)}
+        return [("agent_chunk", {"data": json_safe(item)})]
 
     item_type = item.get("type")
     namespace = json_safe(item.get("ns", ()))
@@ -15,22 +26,165 @@ def normalize_stream_item(item: Any) -> tuple[str, dict[str, Any]]:
 
     if item_type == "messages":
         message = data
-        metadata: Any = {}
+        stream_metadata: Any = {}
         if isinstance(data, tuple) and len(data) == 2:
-            message, metadata = data
-        return "message_chunk", {
-            "content": json_safe(getattr(message, "content", None)),
-            "message_type": type(message).__name__,
-            "tool_call_chunks": json_safe(getattr(message, "tool_call_chunks", None)),
-            "metadata": json_safe(metadata),
-            "namespace": namespace,
-        }
+            message, stream_metadata = data
+
+        events: list[tuple[str, dict[str, Any]]] = []
+        reasoning = _extract_reasoning_text(message)
+        if reasoning:
+            events.append(
+                (
+                    "reasoning_chunk",
+                    {
+                        "content": reasoning,
+                        "message_type": type(message).__name__,
+                        "metadata": json_safe(stream_metadata),
+                        "response_metadata": json_safe(
+                            getattr(message, "response_metadata", None)
+                        ),
+                        "namespace": namespace,
+                    },
+                )
+            )
+
+        answer_content = _extract_answer_content(message)
+        tool_call_chunks = json_safe(getattr(message, "tool_call_chunks", None))
+        if answer_content or tool_call_chunks:
+            events.append(
+                (
+                    "message_chunk",
+                    {
+                        "content": json_safe(answer_content),
+                        "message_type": type(message).__name__,
+                        "tool_call_chunks": tool_call_chunks,
+                        "metadata": json_safe(stream_metadata),
+                        "response_metadata": json_safe(
+                            getattr(message, "response_metadata", None)
+                        ),
+                        "namespace": namespace,
+                    },
+                )
+            )
+
+        return events
 
     if item_type == "updates":
-        return "graph_update", {"data": json_safe(data), "namespace": namespace}
+        return [("graph_update", {"data": json_safe(data), "namespace": namespace})]
 
-    return "agent_chunk", {
-        "stream_type": item_type,
-        "data": json_safe(data),
-        "namespace": namespace,
-    }
+    return [
+        (
+            "agent_chunk",
+            {
+                "stream_type": item_type,
+                "data": json_safe(data),
+                "namespace": namespace,
+            },
+        )
+    ]
+
+
+def _extract_reasoning_text(message: Any) -> str:
+    if message is None:
+        return ""
+
+    additional_kwargs = getattr(message, "additional_kwargs", None)
+    response_metadata = getattr(message, "response_metadata", None)
+    explicit_channel = None
+    if isinstance(response_metadata, dict):
+        explicit_channel = response_metadata.get("_custom_channel")
+    if explicit_channel is None and isinstance(additional_kwargs, dict):
+        explicit_channel = additional_kwargs.get("channel")
+
+    values: list[str] = []
+    values.extend(_reasoning_values_from_mapping(additional_kwargs))
+
+    try:
+        blocks = getattr(message, "content_blocks", [])
+    except Exception:
+        blocks = []
+    values.extend(_reasoning_values_from_blocks(blocks))
+
+    # Compatibility fallback for provider-native content arrays.
+    values.extend(_reasoning_values_from_blocks(getattr(message, "content", None)))
+
+    if explicit_channel == "reasoning" and not values:
+        content = getattr(message, "content", None)
+        if isinstance(content, str):
+            values.append(content)
+
+    return _join_unique(values)
+
+
+def _extract_answer_content(message: Any) -> str:
+    if message is None:
+        return ""
+
+    additional_kwargs = getattr(message, "additional_kwargs", None)
+    response_metadata = getattr(message, "response_metadata", None)
+    channel = None
+    if isinstance(response_metadata, dict):
+        channel = response_metadata.get("_custom_channel")
+    if channel is None and isinstance(additional_kwargs, dict):
+        channel = additional_kwargs.get("channel")
+    if channel == "reasoning":
+        return ""
+
+    content = getattr(message, "content", None)
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        text = getattr(message, "text", "")
+        return str(text) if isinstance(text, str) else ""
+
+    parts: list[str] = []
+    for block in content:
+        if isinstance(block, str):
+            parts.append(block)
+            continue
+        if not isinstance(block, dict):
+            continue
+        block_type = str(block.get("type") or "").casefold()
+        if block_type in _REASONING_TYPES:
+            continue
+        text = block.get("text")
+        if isinstance(text, str):
+            parts.append(text)
+    return "".join(parts)
+
+
+def _reasoning_values_from_mapping(value: Any) -> list[str]:
+    if not isinstance(value, dict):
+        return []
+    result: list[str] = []
+    for key in _REASONING_KEYS:
+        candidate = value.get(key)
+        if isinstance(candidate, str) and candidate:
+            result.append(candidate)
+    return result
+
+
+def _reasoning_values_from_blocks(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for block in value:
+        if not isinstance(block, dict):
+            continue
+        block_type = str(block.get("type") or "").casefold()
+        if block_type not in _REASONING_TYPES:
+            continue
+        for key in ("reasoning", "thinking", "analysis", "text", "summary"):
+            candidate = block.get(key)
+            if isinstance(candidate, str) and candidate:
+                result.append(candidate)
+                break
+    return result
+
+
+def _join_unique(values: list[str]) -> str:
+    result: list[str] = []
+    for value in values:
+        if value and value not in result:
+            result.append(value)
+    return "".join(result)

@@ -20,3 +20,17 @@
 - Added model registry for arbitrary server-owned `BaseChatModel` instances.
 - Added agent capabilities and JSON Schema endpoints.
 - Added complete disabled reference definition and configuration guide.
+
+## 0.5.0
+
+- Added Ollama-native reasoning model adapter with separate reasoning, answer,
+  and tool-call streaming channels.
+- Added provider-neutral reasoning extraction from LangChain standard content
+  blocks.
+- Added Admin Console fields for model adapter, thinking, headers, and native
+  API path.
+- Replaced A2A `InMemoryTaskStore` production default with PostgreSQL
+  `DatabaseTaskStore`.
+- Replaced LangGraph `InMemoryStore` with `AsyncPostgresStore`.
+- Added an explicit safety guard around the disposable in-memory A2A option.
+- Added dedicated reasoning UI and AG-UI custom reasoning events.

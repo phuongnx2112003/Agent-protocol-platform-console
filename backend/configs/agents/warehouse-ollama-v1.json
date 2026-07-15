@@ -2,15 +2,21 @@
   "agent_id": "warehouse-ollama",
   "version": 1,
   "name": "Warehouse Operations Agent (Ollama Example)",
-  "description": "Disabled example showing how to configure a local OpenAI-compatible Ollama model and an internal subagent.",
+  "description": "Disabled example using the Ollama-native /api/chat adapter with streamed reasoning.",
   "system_prompt": "Bạn là Warehouse Operations Agent. Phân tích luồng kho, AGV, pallet, storage và các ràng buộc vận hành. Khi cần giao diện trực quan, dùng emit_a2ui.",
   "model": {
+    "adapter": "ollama_native",
     "model_name": "qwen3:8b",
-    "base_url": "http://host.docker.internal:11434/v1",
+    "base_url": "http://host.docker.internal:11434",
+    "api_path": "/api/chat",
     "api_key_secret": "OLLAMA_API_KEY",
+    "api_key_header": "Authorization",
+    "api_key_prefix": "Bearer ",
+    "enable_thinking": true,
     "timeout_seconds": 180,
     "max_retries": 1,
-    "temperature": 0.1
+    "temperature": 0.1,
+    "extra": {}
   },
   "tool_names": [
     "emit_a2ui"

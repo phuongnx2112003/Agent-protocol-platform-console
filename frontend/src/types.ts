@@ -26,9 +26,16 @@ export interface NamedComponentDefinition {
 
 export interface ModelDefinition {
   registry_name?: string | null
+  adapter: 'openai_compatible' | 'ollama_native'
   model_name?: string | null
   base_url?: string | null
+  api_path: string
   api_key_secret?: string | null
+  api_key_header: string
+  api_key_prefix: string
+  headers: Record<string, string>
+  headers_from_secrets: Record<string, string>
+  enable_thinking: boolean
   timeout_seconds: number
   max_retries: number
   temperature?: number | null

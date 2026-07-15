@@ -1,0 +1,42 @@
+{
+  "agent_id": "ollama-cloud-reasoning",
+  "version": 1,
+  "name": "Ollama Cloud Reasoning Example",
+  "description": "Disabled example using the custom Ollama-native adapter and streamed thinking tokens.",
+  "system_prompt": "Bạn là một trợ lý kỹ thuật. Tách phần phân tích và câu trả lời cuối, dùng tool khi cần.",
+  "model": {
+    "adapter": "ollama_native",
+    "model_name": "nemotron-3-super:cloud",
+    "base_url": "https://ollama.com",
+    "api_path": "/api/chat",
+    "api_key_secret": "OLLAMA_KEY",
+    "api_key_header": "Authorization",
+    "api_key_prefix": "Bearer ",
+    "enable_thinking": true,
+    "timeout_seconds": 180,
+    "max_retries": 2,
+    "temperature": 0.2,
+    "extra": {}
+  },
+  "tool_names": [
+    "emit_a2ui"
+  ],
+  "middleware": [
+    {
+      "name": "model_call_limit",
+      "config": {
+        "run_limit": 20,
+        "exit_behavior": "error"
+      }
+    }
+  ],
+  "checkpointer_name": "postgres",
+  "store_name": "postgres",
+  "cache_name": "memory",
+  "enabled": false,
+  "tags": [
+    "ollama-cloud",
+    "reasoning",
+    "example"
+  ]
+}

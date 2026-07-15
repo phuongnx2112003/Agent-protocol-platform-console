@@ -62,6 +62,19 @@ class AGUIRunMapper:
         if self.internal_run_id is None or event.run_id != self.internal_run_id:
             return result, False
 
+        if event.event_type == "reasoning_chunk":
+            result.append(
+                CustomEvent(
+                    type=EventType.CUSTOM,
+                    name="platform.reasoning.chunk",
+                    value={
+                        "delta": _content_to_text(event.payload.get("content")),
+                        "metadata": event.payload.get("metadata"),
+                    },
+                )
+            )
+            return result, False
+
         if event.event_type == "message_chunk":
             text = _content_to_text(event.payload.get("content"))
             if text:

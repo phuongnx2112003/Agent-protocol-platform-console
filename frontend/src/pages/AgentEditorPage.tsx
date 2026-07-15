@@ -7,7 +7,7 @@ import { TagInput } from '@/components/TagInput'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
 import { emptyAgent } from '@/lib/defaults'
-import type { AgentDefinition, NamedComponentDefinition } from '@/types'
+import type { AgentDefinition, ModelDefinition, NamedComponentDefinition } from '@/types'
 
 type Tab = 'general' | 'capabilities' | 'runtime' | 'subagents' | 'raw'
 
@@ -127,14 +127,21 @@ export function AgentEditorPage() {
           <Card className="span-2">
             <div className="card-header"><h2>Model</h2></div>
             <div className="form-grid">
-              <Field label="Registered model"><Select value={agent.model.registry_name ?? ''} onChange={(event) => update('model', { ...agent.model, registry_name: event.target.value || null, model_name: event.target.value ? null : agent.model.model_name })}><option value="">OpenAI-compatible config</option>{(capabilities.data?.models ?? []).map((name) => <option key={name}>{name}</option>)}</Select></Field>
+              <Field label="Registered model"><Select value={agent.model.registry_name ?? ''} onChange={(event) => update('model', { ...agent.model, registry_name: event.target.value || null, model_name: event.target.value ? null : agent.model.model_name })}><option value="">Direct provider config</option>{(capabilities.data?.models ?? []).map((name) => <option key={name}>{name}</option>)}</Select></Field>
+              <Field label="Adapter"><Select disabled={Boolean(agent.model.registry_name)} value={agent.model.adapter} onChange={(event) => update('model', { ...agent.model, adapter: event.target.value as ModelDefinition['adapter'] })}><option value="openai_compatible">OpenAI-compatible</option><option value="ollama_native">Ollama native /api/chat</option></Select></Field>
               <Field label="Model name"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.model_name ?? ''} onChange={(event) => update('model', { ...agent.model, model_name: event.target.value || null })} /></Field>
               <Field label="Base URL"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.base_url ?? ''} onChange={(event) => update('model', { ...agent.model, base_url: event.target.value || null })} /></Field>
+              <Field label="API path" hint="Chỉ dùng bởi ollama_native."><Input disabled={Boolean(agent.model.registry_name) || agent.model.adapter !== 'ollama_native'} value={agent.model.api_path} onChange={(event) => update('model', { ...agent.model, api_path: event.target.value })} /></Field>
               <Field label="API key secret"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.api_key_secret ?? ''} onChange={(event) => update('model', { ...agent.model, api_key_secret: event.target.value || null })} /></Field>
+              <Field label="API key header"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.api_key_header} onChange={(event) => update('model', { ...agent.model, api_key_header: event.target.value })} /></Field>
+              <Field label="API key prefix"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.api_key_prefix} onChange={(event) => update('model', { ...agent.model, api_key_prefix: event.target.value })} /></Field>
               <Field label="Timeout (seconds)"><Input type="number" min={1} value={agent.model.timeout_seconds} onChange={(event) => update('model', { ...agent.model, timeout_seconds: Number(event.target.value) })} /></Field>
               <Field label="Max retries"><Input type="number" min={0} value={agent.model.max_retries} onChange={(event) => update('model', { ...agent.model, max_retries: Number(event.target.value) })} /></Field>
               <Field label="Temperature"><Input type="number" min={0} max={2} step={0.1} value={agent.model.temperature ?? ''} onChange={(event) => update('model', { ...agent.model, temperature: event.target.value === '' ? null : Number(event.target.value) })} /></Field>
-              <Field label="Extra model kwargs"><JsonEditor value={agent.model.extra} onChange={(extra) => update('model', { ...agent.model, extra })} rows={7} /></Field>
+              <label className="switch-row"><input type="checkbox" disabled={Boolean(agent.model.registry_name) || agent.model.adapter !== 'ollama_native'} checked={agent.model.enable_thinking} onChange={(event) => update('model', { ...agent.model, enable_thinking: event.target.checked })} /><span>Yêu cầu Ollama-native trả thinking</span></label>
+              <Field label="Static headers"><JsonEditor value={agent.model.headers} onChange={(headers) => update('model', { ...agent.model, headers })} rows={6} /></Field>
+              <Field label="Headers from secrets" hint="Map header name → environment secret name."><JsonEditor value={agent.model.headers_from_secrets} onChange={(headers_from_secrets) => update('model', { ...agent.model, headers_from_secrets })} rows={6} /></Field>
+              <Field label={agent.model.adapter === 'ollama_native' ? 'Provider request options' : 'Extra model kwargs'}><JsonEditor value={agent.model.extra} onChange={(extra) => update('model', { ...agent.model, extra })} rows={7} /></Field>
             </div>
           </Card>
         </div>

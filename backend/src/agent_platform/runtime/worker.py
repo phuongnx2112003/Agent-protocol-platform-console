@@ -258,8 +258,10 @@ class WorkerRuntime:
                 control=execution.control,
                 context=turn.context or None,
             ):
-                event_type, payload = normalize_stream_item(item)
-                await self._publish(execution.thread_id, run_id, event_type, payload)
+                for event_type, payload in normalize_stream_item(item):
+                    await self._publish(
+                        execution.thread_id, run_id, event_type, payload
+                    )
 
             await self._publish(execution.thread_id, run_id, "run_completed", {})
             return "completed"

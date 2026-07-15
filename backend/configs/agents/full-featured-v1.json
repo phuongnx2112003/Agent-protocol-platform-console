@@ -178,7 +178,7 @@
   "state_schema_name": "platform_state",
   "context_schema_name": "default_context",
   "checkpointer_name": "postgres",
-  "store_name": "memory",
+  "store_name": "postgres",
   "debug": false,
   "graph_name": "full-featured-reference-agent",
   "cache_name": "memory",

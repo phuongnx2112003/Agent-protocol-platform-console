@@ -31,3 +31,6 @@ def worker_heartbeat_key(owner_id: str) -> str:
 
 CHECKPOINTER_SETUP_LOCK_KEY = "agent:checkpointer:setup_lock"
 CHECKPOINTER_READY_KEY = "agent:checkpointer:ready"
+
+POSTGRES_STORE_SETUP_LOCK_KEY = "agent:postgres_store:setup_lock"
+POSTGRES_STORE_READY_KEY = "agent:postgres_store:ready"

@@ -1,50 +1,29 @@
 # Validation report
 
-Validated on 2026-07-15.
+This build adds provider-aware reasoning streaming and durable A2A/LangGraph
+storage.
 
-## Backend
+## Completed checks
 
-```text
-ruff check src tests
-All checks passed
+- Python `compileall`: passed.
+- Backend Ruff: passed.
+- Backend Pytest: 39 passed.
+- Frontend TypeScript production build: passed.
+- Frontend ESLint: passed.
+- Frontend Vitest: 3 passed.
+- Frontend production dependency audit: 0 vulnerabilities at build time.
 
-pytest -q
-19 passed, 5 skipped
+## Backend integration checks
 
-python -m compileall -q src tests
-passed
-```
+The full backend test suite was run with the pinned dependencies after installation.
+Database-backed integration still requires live PostgreSQL and Redis services.
+The unit test for `DatabaseTaskStore` validates store construction and URL
+normalization without connecting to PostgreSQL.
 
-The skipped tests depend on protocol/runtime packages or external services that
-were not available in the packaging environment.
+## Runtime limitations
 
-## Frontend
-
-```text
-npm run lint
-passed
-
-npm test
-1 test file, 3 tests passed
-
-npm run build
-Vite production build passed
-
-npm audit --omit=dev
-0 vulnerabilities reported
-```
-
-## Compose
-
-`docker` was not available in the packaging environment, so images were not
-built end-to-end. `docker-compose.yml` was parsed successfully as YAML and
-contains the expected `redis`, `postgres`, `api`, and `admin-web` services.
-
-## Not executed
-
-- Real Redis/PostgreSQL integration.
-- Real LLM streaming.
-- Real MCP server discovery/tool execution.
-- A2A remote-agent exchange.
-- Browser end-to-end automation.
-- Docker image build and health checks.
+- No live Ollama/OpenAI model endpoint was called during packaging.
+- No live MCP or remote A2A agent was called during packaging.
+- A persistent A2A task record survives restart, but an in-flight Python
+  coroutine does not. Transparent automatic resume requires a durable job queue,
+  orphan-claiming worker, and idempotent tools.

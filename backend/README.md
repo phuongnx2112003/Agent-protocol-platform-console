@@ -239,3 +239,26 @@ PostgreSQL, and a reachable model endpoint.
 - Redis/PostgreSQL backup, retention and observability.
 - Idempotency and compensating actions for tools with external side effects.
 - Rate limits, quotas, prompt/tool audit and PII/secret filtering.
+
+## Reasoning-capable model adapters
+
+Agent definitions support `model.adapter`:
+
+- `openai_compatible`: `ChatOpenAI` with standardized LangChain content blocks;
+- `ollama_native`: native `/api/chat` payloads with `think` and separate reasoning events;
+- `registry_name`: a server-registered native `BaseChatModel` for other providers.
+
+See `docs/model-providers-and-durability.md`.
+
+## Persistent A2A task state
+
+The production default is:
+
+```env
+A2A_TASK_STORE_BACKEND=postgres
+A2A_TASK_TABLE_NAME=a2a_tasks
+A2A_TASK_CREATE_TABLE=true
+```
+
+`memory` is retained only for explicit local tests. It should not be used when
+A2A task history and status must survive process restarts.

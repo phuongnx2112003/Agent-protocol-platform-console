@@ -24,7 +24,7 @@ def create_application() -> FastAPI:
     )
     app = FastAPI(
         title="Agent Protocol Platform",
-        version="0.4.0",
+        version="0.5.0",
         lifespan=application_lifespan,
     )
     app.add_middleware(
@@ -43,9 +43,10 @@ def create_application() -> FastAPI:
     if settings.ag_ui_enabled:
         app.include_router(ag_ui_router)
     if settings.a2a_enabled:
-        a2a_app = create_a2a_application(
+        a2a_resources = create_a2a_application(
             settings=settings,
             container_getter=lambda: app.state.container,
         )
-        app.mount(settings.a2a_mount_path, a2a_app)
+        app.state.a2a_resources = a2a_resources
+        app.mount(settings.a2a_mount_path, a2a_resources.app)
     return app

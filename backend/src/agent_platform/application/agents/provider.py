@@ -21,10 +21,12 @@ from agent_platform.application.agents.components import (
     StoreRegistry,
     SubagentRegistry,
 )
+from agent_platform.application.agents.custom_models import ChatOllamaNativeReasoning
 from agent_platform.application.agents.definitions import (
     AgentDefinition,
     FileAgentDefinitionRepository,
     FilesystemPermissionDefinition,
+    ModelAdapter,
     ModelDefinition,
     ResponseFormatDefinition,
     SubagentDefinition,
@@ -196,17 +198,47 @@ class DynamicAgentFactory:
     def _create_model(self, definition: ModelDefinition) -> Any:
         if definition.registry_name is not None:
             return self._models.resolve(definition.registry_name)
-        if definition.model_name is None or definition.api_key_secret is None:
-            raise RuntimeError("Invalid OpenAI-compatible model definition")
+        if definition.model_name is None:
+            raise RuntimeError("Direct model configuration requires model_name")
 
+        if definition.adapter == ModelAdapter.OLLAMA_NATIVE:
+            headers = dict(definition.headers)
+            for header_name, secret_name in definition.headers_from_secrets.items():
+                headers[header_name] = self._secret_resolver.resolve(secret_name)
+            if definition.api_key_secret is not None:
+                headers[definition.api_key_header] = (
+                    definition.api_key_prefix
+                    + self._secret_resolver.resolve(definition.api_key_secret)
+                )
+            return ChatOllamaNativeReasoning(
+                model=definition.model_name,
+                base_url=str(definition.base_url).rstrip("/"),
+                api_path=definition.api_path,
+                temperature=definition.temperature if definition.temperature is not None else 0.7,
+                timeout=definition.timeout_seconds,
+                enable_thinking=definition.enable_thinking,
+                max_retries=definition.max_retries,
+                headers=headers or None,
+                request_options=dict(definition.extra),
+            )
+
+        if definition.api_key_secret is None:
+            raise RuntimeError("OpenAI-compatible model requires api_key_secret")
         model_kwargs: dict[str, Any] = {
             "model": definition.model_name,
             "api_key": self._secret_resolver.resolve(definition.api_key_secret),
             "timeout": definition.timeout_seconds,
             "max_retries": definition.max_retries,
             "streaming": True,
+            # Standardized content blocks expose provider-supported reasoning.
+            "output_version": "v1",
             **definition.extra,
         }
+        default_headers = dict(definition.headers)
+        for header_name, secret_name in definition.headers_from_secrets.items():
+            default_headers[header_name] = self._secret_resolver.resolve(secret_name)
+        if default_headers:
+            model_kwargs["default_headers"] = default_headers
         if definition.base_url is not None:
             model_kwargs["base_url"] = str(definition.base_url).rstrip("/")
         if definition.temperature is not None:

@@ -11,11 +11,23 @@ from pydantic import BaseModel, Field, HttpUrl, model_validator
 from agent_platform.core.errors import AgentDefinitionNotFoundError
 
 
+class ModelAdapter(StrEnum):
+    OPENAI_COMPATIBLE = "openai_compatible"
+    OLLAMA_NATIVE = "ollama_native"
+
+
 class ModelDefinition(BaseModel):
     registry_name: str | None = Field(default=None, min_length=1)
+    adapter: ModelAdapter = ModelAdapter.OPENAI_COMPATIBLE
     model_name: str | None = Field(default=None, min_length=1)
     base_url: HttpUrl | None = None
+    api_path: str = Field(default="/api/chat", min_length=1)
     api_key_secret: str | None = Field(default=None, min_length=1)
+    api_key_header: str = Field(default="Authorization", min_length=1)
+    api_key_prefix: str = "Bearer "
+    headers: dict[str, str] = Field(default_factory=dict)
+    headers_from_secrets: dict[str, str] = Field(default_factory=dict)
+    enable_thinking: bool = False
     timeout_seconds: float = Field(default=120.0, gt=0, le=900)
     max_retries: int = Field(default=2, ge=0, le=10)
     temperature: float | None = Field(default=None, ge=0, le=2)
@@ -24,17 +36,30 @@ class ModelDefinition(BaseModel):
     @model_validator(mode="after")
     def validate_source(self) -> ModelDefinition:
         if self.registry_name is not None:
-            if self.model_name is not None or self.base_url is not None:
+            configured_fields = [
+                self.model_name is not None,
+                self.base_url is not None,
+                self.api_key_secret is not None,
+                bool(self.headers),
+                bool(self.headers_from_secrets),
+            ]
+            if any(configured_fields):
                 raise ValueError(
-                    "Registered models must not also configure model_name or base_url"
+                    "Registered models must not also configure direct provider fields"
                 )
             return self
+
         if self.model_name is None:
             raise ValueError("model_name is required when registry_name is not set")
-        if self.api_key_secret is None:
+
+        if self.adapter == ModelAdapter.OPENAI_COMPATIBLE and self.api_key_secret is None:
             raise ValueError(
                 "api_key_secret is required for OpenAI-compatible model configuration"
             )
+
+        if self.adapter == ModelAdapter.OLLAMA_NATIVE and self.base_url is None:
+            raise ValueError("base_url is required for ollama_native model configuration")
+
         return self
 
 
