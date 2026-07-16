@@ -6,5 +6,7 @@ backend/**/__pycache__/
 frontend/.env
 frontend/node_modules/
 frontend/dist/
+frontend/*.tsbuildinfo
+frontend/src/**/*.backup
 *.pyc
 .DS_Store

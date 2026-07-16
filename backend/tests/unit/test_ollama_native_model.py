@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agent_platform.application.agents.custom_models import ChatOllamaNativeReasoning
 
@@ -77,3 +77,47 @@ def test_tool_calls_use_langchain_tool_call_chunks() -> None:
     assert tool_chunk["name"] == "search_web"
     assert tool_chunk["args"] == '{"query":"AI"}'
     assert tool_chunk["id"] == "call-1"
+
+
+def test_tool_history_uses_ollama_native_argument_objects() -> None:
+    model = ChatOllamaNativeReasoning(model="example")
+
+    messages = model._convert_messages(  # noqa: SLF001 - adapter contract test
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call-1",
+                        "name": "search_web",
+                        "args": {"query": "AI"},
+                        "type": "tool_call",
+                    }
+                ],
+            ),
+            ToolMessage(
+                content="result",
+                name="search_web",
+                tool_call_id="call-1",
+            ),
+        ]
+    )
+
+    assert messages[0]["tool_calls"][0]["function"]["arguments"] == {"query": "AI"}
+    assert messages[0]["tool_calls"][0]["function"]["index"] == 0
+    assert messages[1]["tool_name"] == "search_web"
+
+
+def test_empty_terminal_frame_still_emits_a_generation_chunk() -> None:
+    model = ChatOllamaNativeReasoning(model="example")
+
+    chunks = list(
+        model._chunks_from_data(  # noqa: SLF001 - adapter contract test
+            {"message": {"role": "assistant", "content": ""}, "done": True},
+            run_manager=None,
+        )
+    )
+
+    assert len(chunks) == 1
+    assert chunks[0].message.content == ""
+    assert chunks[0].message.response_metadata["done"] is True

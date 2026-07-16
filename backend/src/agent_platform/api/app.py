@@ -10,6 +10,7 @@ from agent_platform.api.routes.audit import router as audit_router
 from agent_platform.api.routes.auth import router as auth_router
 from agent_platform.api.routes.chat import router as chat_router
 from agent_platform.api.routes.health import router as health_router
+from agent_platform.api.routes.roles import router as roles_router
 from agent_platform.api.routes.users import router as users_router
 from agent_platform.bootstrap.lifespan import application_lifespan
 from agent_platform.core.config import get_settings
@@ -45,6 +46,7 @@ def create_application() -> FastAPI:
     app.include_router(agents_router)
     app.include_router(admin_router)
     app.include_router(users_router)
+    app.include_router(roles_router)
     app.include_router(audit_router)
     if settings.metrics_enabled:
         app.include_router(metrics_router)

@@ -10,10 +10,12 @@ import { AgentsPage } from '@/pages/AgentsPage'
 import { AuditPage } from '@/pages/AuditPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { LLMProvidersPage } from '@/pages/LLMProvidersPage'
 import { McpPage } from '@/pages/McpPage'
 import { PlaygroundPage } from '@/pages/PlaygroundPage'
 import { ProtocolsPage } from '@/pages/ProtocolsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { ToolsPage } from '@/pages/ToolsPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { useAuthStore } from '@/store/auth'
 
@@ -49,6 +51,8 @@ export default function App() {
             <Route path="agents" element={<AuthorizedRoute permission="agents:read"><AgentsPage /></AuthorizedRoute>} />
             <Route path="agents/new" element={<AuthorizedRoute permission="agents:write"><AgentEditorPage /></AuthorizedRoute>} />
             <Route path="agents/:agentId/:version" element={<AuthorizedRoute permission="agents:read"><AgentEditorPage /></AuthorizedRoute>} />
+            <Route path="llm-providers" element={<AuthorizedRoute permission="models:read"><LLMProvidersPage /></AuthorizedRoute>} />
+            <Route path="tools" element={<AuthorizedRoute permission="tools:read"><ToolsPage /></AuthorizedRoute>} />
             <Route path="mcp" element={<AuthorizedRoute permission="mcp:read"><McpPage /></AuthorizedRoute>} />
             <Route path="a2a" element={<AuthorizedRoute permission="a2a:read"><A2ARemotesPage /></AuthorizedRoute>} />
             <Route path="playground" element={<AuthorizedRoute permission="playground:use"><PlaygroundPage /></AuthorizedRoute>} />

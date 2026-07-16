@@ -54,7 +54,7 @@ services:
       REDIS_URL: redis://redis-test:6379/0
       POSTGRES_URL: postgresql://agent_test:agent_test@postgres-test:5432/agent_test
       PUBLIC_BASE_URL: http://api-test:8000
-      CORS_ORIGINS: http://localhost:3000
+      CORS_ORIGINS: '["http://localhost:3000"]'
       AUTH_MODE: local
       JWT_SECRET_KEY: integration-jwt-secret-key-with-more-than-32-characters
       BOOTSTRAP_ADMIN_USERNAME: integration-admin

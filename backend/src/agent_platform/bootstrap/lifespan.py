@@ -35,12 +35,14 @@ from agent_platform.application.agents.middleware import (
     create_tool_call_limit_middleware,
     create_tool_retry_middleware,
 )
+from agent_platform.application.agents.model_catalog import ModelCatalogService
 from agent_platform.application.agents.provider import (
     AgentProvider,
     DynamicAgentFactory,
     SecretResolver,
 )
 from agent_platform.application.agents.state_schemas import PlatformAgentState
+from agent_platform.application.agents.tool_catalog import ManagedToolCatalogService
 from agent_platform.application.agents.tools import ToolRegistry
 from agent_platform.application.agents.validation import AgentDefinitionValidator
 from agent_platform.application.conversation.coordinator import ConversationCoordinator
@@ -64,7 +66,6 @@ from agent_platform.protocols.a2ui.tool import create_emit_a2ui_tool
 from agent_platform.runtime.worker import WorkerRuntime
 from agent_platform.security.audit import AuditService
 from agent_platform.security.database import SecurityDatabase
-from agent_platform.security.models import Role
 from agent_platform.security.oidc import OIDCVerifier
 from agent_platform.security.passwords import PasswordService
 from agent_platform.security.rate_limit import LoginRateLimiter
@@ -125,7 +126,15 @@ async def _setup_postgres_store_once(
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    # redis-py 8 defaults socket_timeout to 5 seconds. That is too short for
+    # the worker's configurable XREAD and the 15-second event-stream XREAD.
+    redis_socket_timeout = max(20.0, settings.command_block_ms / 1_000 + 5.0)
+    redis = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5.0,
+        socket_timeout=redis_socket_timeout,
+    )
     await redis.ping()
     checkpointer_context = AsyncPostgresSaver.from_conn_string(settings.postgres_url)
     checkpointer = await checkpointer_context.__aenter__()
@@ -161,6 +170,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             attempts=settings.login_rate_limit_attempts,
             window_seconds=settings.login_rate_limit_window_seconds,
         )
+        await identity_service.ensure_system_roles()
         await identity_service.bootstrap_admin(
             username=settings.bootstrap_admin_username,
             password=settings.bootstrap_admin_password,
@@ -178,9 +188,10 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 display_name_claim=settings.oidc_display_name_claim,
                 role_claim=settings.oidc_role_claim,
                 role_mapping={
-                    key: Role(value)
+                    key: value
                     for key, value in settings.oidc_role_mapping.items()
                 },
+                role_resolver=identity_service.permissions_for_role,
             )
 
         a2a_resources = getattr(app.state, "a2a_resources", None)
@@ -212,6 +223,13 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "delegate_to_remote_agent",
                 create_delegate_to_a2a_tool(a2a_client),
             )
+        tool_catalog = ManagedToolCatalogService(
+            sessions=security_database.sessions,
+            registry=tool_registry,
+            encryption_secret=settings.jwt_secret_key,
+            runner_socket=settings.python_tool_runner_socket,
+        )
+        await tool_catalog.refresh_registry()
 
         middleware_registry = MiddlewareRegistry()
         middleware_registry.register("tool_audit", create_tool_audit_middleware)
@@ -228,6 +246,12 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         mcp_tool_provider = MCPToolProvider(mcp_registry)
 
         models = ModelRegistry()
+        model_catalog = ModelCatalogService(
+            sessions=security_database.sessions,
+            registry=models,
+            encryption_secret=settings.jwt_secret_key,
+        )
+        await model_catalog.refresh_registry()
 
         response_formats = ResponseFormatRegistry()
         response_formats.register("technical_answer", TechnicalAnswer)
@@ -334,9 +358,11 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             agent_definitions=definitions,
             agent_provider=agent_provider,
             tool_registry=tool_registry,
+            tool_catalog=tool_catalog,
             middleware_registry=middleware_registry,
             mcp_registry=mcp_registry,
             model_registry=models,
+            model_catalog=model_catalog,
             response_formats=response_formats,
             state_schemas=state_schemas,
             context_schemas=context_schemas,

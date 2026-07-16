@@ -41,3 +41,19 @@ def test_refresh_token_cannot_be_used_as_access_token() -> None:
 
     with pytest.raises(AuthenticationError):
         service.principal_from_access_token(token)
+
+
+def test_access_token_supports_database_backed_custom_role() -> None:
+    service = make_service()
+    principal = Principal(
+        user_id="user-2",
+        username="operator",
+        display_name="Operator",
+        role="agent-operator",
+        permissions=ROLE_PERMISSIONS[Role.VIEWER],
+    )
+
+    decoded = service.principal_from_access_token(service.create_access_token(principal))
+
+    assert decoded.role == "agent-operator"
+    assert decoded.permissions == principal.permissions

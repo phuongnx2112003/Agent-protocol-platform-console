@@ -3,7 +3,7 @@ import { Bot, BrainCircuit, CircleStop, RotateCcw, Send, TerminalSquare } from '
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { A2UIRenderer } from '@/components/A2UIRenderer'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui'
-import { applyA2UIMessage, contentToText } from '@/lib/a2ui'
+import { applyA2UIMessage, contentToText, setJsonPath } from '@/lib/a2ui'
 import { api, ApiError, streamAuthenticated } from '@/lib/api'
 import type { A2UIComponent, A2UISurface, AgentEvent, MessageMode } from '@/types'
 
@@ -81,6 +81,15 @@ export function PlaygroundPage() {
   }
 
   const selectedAgent = agents.find((item) => `${item.agent_id}:${item.version}` === agentKey)
+  const selectedModel = selectedAgent?.model.registry_name || selectedAgent?.model.model_name || 'Chưa cấu hình'
+
+  const changeAgent = (nextAgentKey: string) => {
+    setAgentKey(nextAgentKey)
+    setThreadId(`console-${crypto.randomUUID().slice(0, 8)}`)
+    setActiveRunId(null)
+    setStatus('idle')
+    setError('')
+  }
 
   const send = async () => {
     if (!selectedAgent || !content.trim()) return
@@ -136,7 +145,8 @@ export function PlaygroundPage() {
       <div className="playground-layout">
         <Card className="playground-controls">
           <div className="card-header"><h2>Run configuration</h2><Badge tone={status === 'running' ? 'success' : 'neutral'}>{status}</Badge></div>
-          <Field label="Agent"><Select value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>{agents.map((agent) => <option key={`${agent.agent_id}:${agent.version}`} value={`${agent.agent_id}:${agent.version}`}>{agent.name} · v{agent.version}</option>)}</Select></Field>
+          <Field label="Agent" hint="Đổi agent sẽ tự tạo thread mới vì mỗi thread được khóa vào một phiên bản agent."><Select value={agentKey} onChange={(event) => changeAgent(event.target.value)}>{agents.map((agent) => <option key={`${agent.agent_id}:${agent.version}`} value={`${agent.agent_id}:${agent.version}`}>{agent.name} · v{agent.version} · {agent.model.registry_name || agent.model.model_name}</option>)}</Select></Field>
+          <div className="run-meta"><span>Model đang dùng</span><code>{selectedModel}</code></div>
           <Field label="Thread ID"><Input value={threadId} onChange={(event) => setThreadId(event.target.value)} /></Field>
           <Field label="Input policy"><Select value={mode} onChange={(event) => setMode(event.target.value as MessageMode)}>{['auto', 'merge_current', 'answer_separately', 'latest_only'].map((value) => <option key={value}>{value}</option>)}</Select></Field>
           <Field label="Runtime context"><Textarea className="code-textarea" rows={6} value={contextText} onChange={(event) => setContextText(event.target.value)} /></Field>
@@ -159,7 +169,18 @@ export function PlaygroundPage() {
             <div className="card-header"><h2><Bot size={18} />Assistant output</h2><Badge>{assistantText.length} chars</Badge></div>
             <div className="assistant-message">{assistantText || <span className="muted">Answer token stream sẽ hiển thị tại đây.</span>}</div>
           </Card>
-          {Object.values(surfaces).map((surface) => <A2UIRenderer key={surface.surfaceId} surface={surface} onAction={(component, action) => void submitAction(surface, component, action)} />)}
+          {Object.values(surfaces).map((surface) => <A2UIRenderer
+            key={surface.surfaceId}
+            surface={surface}
+            onAction={(component, action) => void submitAction(surface, component, action)}
+            onDataChange={(path, value) => setSurfaces((current) => ({
+              ...current,
+              [surface.surfaceId]: {
+                ...current[surface.surfaceId],
+                dataModel: setJsonPath(current[surface.surfaceId]?.dataModel, path, value),
+              },
+            }))}
+          />)}
           <Card>
             <div className="card-header"><h2><TerminalSquare size={18} />Event stream</h2><Badge>{events.length}</Badge></div>
             <div className="event-log">
@@ -176,4 +197,3 @@ export function PlaygroundPage() {
     </>
   )
 }
-

@@ -5,12 +5,20 @@
   "description": "General-purpose technical agent with configurable Deep Agents capabilities.",
   "system_prompt": "Bạn là một AI Agent kỹ thuật cấp cao. Hãy lập kế hoạch rõ ràng, sử dụng tool khi cần và ưu tiên yêu cầu mới nhất. Khi người dùng bổ sung yêu cầu sau graceful drain, giữ lại kết quả hợp lệ đã hoàn thành và lập kế hoạch lại. Khi cần trình bày trạng thái, kết quả có cấu trúc hoặc lựa chọn tương tác, hãy gọi tool emit_a2ui. Không tuyên bố side effect đã rollback nếu hệ thống bên ngoài đã thực thi.",
   "model": {
-    "model_name": "gpt-4.1-mini",
-    "base_url": "https://api.openai.com/v1",
-    "api_key_secret": "OPENAI_API_KEY",
-    "timeout_seconds": 120,
+    "registry_name": "ollama/gemma4:31b-cloud",
+    "adapter": "openai_compatible",
+    "model_name": null,
+    "base_url": null,
+    "api_path": "/api/chat",
+    "api_key_secret": null,
+    "api_key_header": "Authorization",
+    "api_key_prefix": "Bearer ",
+    "headers": {},
+    "headers_from_secrets": {},
+    "enable_thinking": false,
+    "timeout_seconds": 120.0,
     "max_retries": 2,
-    "temperature": 0.2,
+    "temperature": 0.1,
     "extra": {}
   },
   "tool_names": [
@@ -37,7 +45,7 @@
         "max_retries": 2,
         "on_failure": "continue",
         "initial_delay": 0.5,
-        "max_delay": 5.0
+        "max_delay": 5
       }
     },
     {
@@ -56,8 +64,12 @@
       "tool_names": [],
       "mcp": {
         "server_names": [],
+        "tool_allowlist": [],
+        "tool_denylist": [],
+        "handle_tool_errors": true,
         "tool_name_prefix": false
       },
+      "model": null,
       "middleware": [],
       "skills": [
         "/resources/skills/engineering/"
@@ -75,10 +87,12 @@
       ],
       "interrupt_on": {},
       "response_format": {
-        "registry_name": "technical_answer"
+        "registry_name": "technical_answer",
+        "json_schema": null
       }
     }
   ],
+  "registered_subagent_names": [],
   "skills": [
     "/resources/skills/"
   ],
@@ -119,13 +133,24 @@
   "backend": {
     "kind": "filesystem",
     "root_dir": ".",
-    "virtual_mode": true
+    "virtual_mode": true,
+    "env": {},
+    "env_from_secrets": {},
+    "namespace": [
+      "filesystem"
+    ],
+    "namespace_context_keys": [],
+    "registry_name": null,
+    "default": null,
+    "routes": {}
   },
   "interrupt_on": {
     "emit_a2ui": false
   },
   "response_format": null,
+  "state_schema_name": "platform_state",
   "context_schema_name": "default_context",
+  "checkpointer_name": "postgres",
   "store_name": null,
   "debug": false,
   "graph_name": "default-engineering-agent",
@@ -138,8 +163,5 @@
     "a2ui",
     "skills",
     "memory"
-  ],
-  "registered_subagent_names": [],
-  "state_schema_name": "platform_state",
-  "checkpointer_name": "postgres"
+  ]
 }

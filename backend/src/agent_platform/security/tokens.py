@@ -8,7 +8,7 @@ import jwt
 from jwt import InvalidTokenError
 
 from agent_platform.core.errors import AuthenticationError, ErrorCode
-from agent_platform.security.models import Permission, Principal, Role
+from agent_platform.security.models import Permission, Principal
 
 
 class TokenService:
@@ -35,7 +35,7 @@ class TokenService:
             "sub": principal.user_id,
             "username": principal.username,
             "name": principal.display_name,
-            "role": principal.role.value,
+            "role": principal.role,
             "permissions": sorted(item.value for item in principal.permissions),
             "type": "access",
             "jti": uuid4().hex,
@@ -89,7 +89,7 @@ class TokenService:
     def principal_from_access_token(self, token: str) -> Principal:
         payload = self.decode(token, expected_type="access")
         try:
-            role = Role(payload["role"])
+            role = str(payload["role"])
             permissions = frozenset(Permission(item) for item in payload["permissions"])
             return Principal(
                 user_id=str(payload["sub"]),

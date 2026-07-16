@@ -36,6 +36,52 @@ export function setJsonPath(current: unknown, path: string, value: unknown): unk
   return root
 }
 
+export function getJsonPath(current: unknown, path: string): unknown {
+  if (!path || path === '/') return current
+  const parts = path
+    .split('/')
+    .filter(Boolean)
+    .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'))
+  let cursor = current
+  for (const part of parts) {
+    if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor)) return undefined
+    cursor = (cursor as Record<string, unknown>)[part]
+  }
+  return cursor
+}
+
+export function normalizeA2UIComponents(values: unknown[]): A2UIComponent[] {
+  const flattened: A2UIComponent[] = []
+  for (const value of values) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const raw = value as Record<string, unknown>
+    const props = raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props)
+      ? raw.props as Record<string, unknown>
+      : {}
+    const component = { ...props, ...raw } as Record<string, unknown>
+    delete component.props
+    const children = Array.isArray(component.children) ? component.children : []
+    const childIds: string[] = []
+    const descendants: A2UIComponent[] = []
+    for (const child of children) {
+      if (typeof child === 'string') {
+        childIds.push(child)
+      } else {
+        const normalized = normalizeA2UIComponents([child])
+        if (normalized[0]?.id) childIds.push(normalized[0].id)
+        descendants.push(...normalized)
+      }
+    }
+    if (children.length) component.children = childIds
+    if (component.component === 'Button' && !component.label) {
+      component.label = component.text ?? 'Thực hiện'
+    }
+    if (typeof component.id !== 'string' || typeof component.component !== 'string') continue
+    flattened.push(component as A2UIComponent, ...descendants)
+  }
+  return flattened
+}
+
 export function applyA2UIMessage(
   surfaces: Record<string, A2UISurface>,
   message: Record<string, any>,
@@ -58,7 +104,7 @@ export function applyA2UIMessage(
     const surface = surfaces[value.surfaceId]
     if (!surface) return surfaces
     const nextComponents = { ...surface.components }
-    for (const component of value.components as A2UIComponent[]) {
+    for (const component of normalizeA2UIComponents(value.components as unknown[])) {
       nextComponents[component.id] = component
     }
     return {

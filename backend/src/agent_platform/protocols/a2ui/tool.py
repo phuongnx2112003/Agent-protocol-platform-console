@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -10,14 +11,90 @@ from agent_platform.protocols.a2ui.models import A2UIMessage
 from agent_platform.protocols.a2ui.service import A2UIService
 
 
+def _legacy_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(filter(None, (_legacy_text(item) for item in value)))
+    if isinstance(value, dict):
+        label = value.get("label")
+        item_value = value.get("value")
+        if label is not None or item_value is not None:
+            return ": ".join(
+                str(item) for item in (label, item_value) if item is not None
+            )
+        return "\n".join(
+            filter(None, (_legacy_text(item) for item in value.values()))
+        )
+    return str(value) if value is not None else ""
+
+
+def _normalize_legacy_messages(raw: list[Any]) -> list[dict[str, Any]] | None:
+    """Convert the simple legacy render shape into safe basic-v1 components."""
+    if not raw or not all(isinstance(item, dict) for item in raw):
+        return None
+    if not all(item.get("operation") == "render" or "component" in item for item in raw):
+        return None
+
+    surface_id = f"generated-{uuid4().hex[:10]}"
+    components: list[dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        props = item.get("props") if isinstance(item.get("props"), dict) else {}
+        title = str(props.get("title") or "Generated UI")
+        body = _legacy_text(props.get("content") or props.get("items") or props)
+        card_id = f"card-{index}"
+        text_id = f"text-{index}"
+        components.append(
+            {
+                "id": card_id,
+                "component": "Card",
+                "title": title,
+                "children": [text_id],
+            }
+        )
+        components.append(
+            {
+                "id": text_id,
+                "component": "Text",
+                "text": body or title,
+            }
+        )
+
+    return [
+        {
+            "version": "v0.9.1",
+            "createSurface": {"surfaceId": surface_id, "catalogId": "basic-v1"},
+        },
+        {
+            "version": "v0.9.1",
+            "updateComponents": {
+                "surfaceId": surface_id,
+                "components": components,
+            },
+        },
+    ]
+
+
 def create_emit_a2ui_tool(service: A2UIService):
     @tool
     async def emit_a2ui(messages_json: str, config: RunnableConfig) -> str:
         """Emit a validated A2UI declarative interface to the current frontend.
 
-        `messages_json` must be a JSON array containing A2UI v0.9.1 messages.
-        Use trusted catalog component names only. Never emit JavaScript, HTML,
-        event handlers, URLs with credentials, or executable source code.
+        `messages_json` must be a JSON array. To render UI, send BOTH operations:
+        1. {"version":"v0.9.1","createSurface":{"surfaceId":"result","catalogId":"basic-v1"}}
+        2. Then updateComponents for the same surfaceId, containing a Card root
+        with a Text child. Each component needs a unique `id` and `component`.
+        Supported component names are Column, Stack, Row, Grid, Card, Heading,
+        Text, Divider, Spacer, Badge, Alert, Input, Textarea, Select, Checkbox,
+        Button, Link, Image, Progress, Spinner, List, Table and EmptyState. For
+        a real form field use, for example,
+        {"id":"product","component":"Input","label":"Tên sản phẩm",
+        "path":"/product","placeholder":"Nhập tên sản phẩm"}. Input values are
+        stored in the surface data model and submitted with Button actions.
+        Put properties directly on each component and make `children` an array of
+        component IDs. A nested `props.children` tree is accepted and normalized.
+        Never use `operation: render`, lowercase component names, or top-level
+        `component`/`props`. Never emit JavaScript, HTML, credentials, or code.
         """
 
         try:
@@ -27,10 +104,20 @@ def create_emit_a2ui_tool(service: A2UIService):
         if not isinstance(raw, list):
             return "A2UI rejected: the root value must be a JSON array"
 
+        normalized_legacy = False
         try:
             messages = [A2UIMessage.model_validate(item) for item in raw]
-        except Exception as exc:
-            return f"A2UI rejected: {exc}"
+        except Exception:
+            normalized = _normalize_legacy_messages(raw)
+            if normalized is None:
+                return (
+                    "A2UI rejected: invalid v0.9.1 operations. Retry with a JSON array "
+                    "containing createSurface(catalogId='basic-v1') followed by "
+                    "updateComponents. Do not use operation='render' or component/props "
+                    "at the top level."
+                )
+            messages = [A2UIMessage.model_validate(item) for item in normalized]
+            normalized_legacy = True
 
         metadata: dict[str, Any] = dict(config.get("metadata", {}))
         thread_id = metadata.get("external_thread_id")
@@ -43,6 +130,7 @@ def create_emit_a2ui_tool(service: A2UIService):
             run_id=str(run_id) if run_id else None,
             messages=messages,
         )
-        return f"Published {len(event_ids)} A2UI message(s)."
+        suffix = " Legacy render payload was normalized." if normalized_legacy else ""
+        return f"Published {len(event_ids)} A2UI message(s).{suffix}"
 
     return emit_a2ui

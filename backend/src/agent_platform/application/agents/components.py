@@ -55,6 +55,9 @@ class ModelRegistry(NamedObjectRegistry):
     def __init__(self) -> None:
         super().__init__("Model")
 
+    def replace_all(self, values: dict[str, Any]) -> None:
+        self._items = dict(values)
+
 
 class ResponseFormatRegistry(NamedObjectRegistry):
     def __init__(self) -> None:

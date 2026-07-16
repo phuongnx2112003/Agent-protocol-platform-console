@@ -5,8 +5,16 @@ import type {
   AuditLog,
   Capabilities,
   HealthResponse,
+  LLMModel,
+  LLMModelWrite,
+  LLMProvider,
+  LLMProviderWrite,
+  ManagedTool,
+  ManagedToolWrite,
   MCPServerDefinition,
+  PlatformRoleDefinition,
   PlatformUser,
+  RBACPermission,
   RemoteA2AAgent,
   TokenResponse,
 } from '@/types'
@@ -167,6 +175,51 @@ export const api = {
       '/api/v1/admin/mcp-servers',
       { method: 'PUT', body: JSON.stringify({ servers }) },
     ),
+  llmProviders: () => request<{ providers: LLMProvider[] }>('/api/v1/admin/llm/providers'),
+  createLlmProvider: (payload: LLMProviderWrite) => request<LLMProvider>(
+    '/api/v1/admin/llm/providers',
+    { method: 'POST', body: JSON.stringify(payload) },
+  ),
+  updateLlmProvider: (providerId: string, payload: LLMProviderWrite) => request<LLMProvider>(
+    `/api/v1/admin/llm/providers/${encodeURIComponent(providerId)}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+  ),
+  deleteLlmProvider: (providerId: string) => request<void>(
+    `/api/v1/admin/llm/providers/${encodeURIComponent(providerId)}`,
+    { method: 'DELETE' },
+  ),
+  testLlmProvider: (providerId: string) => request<{ status: string; base_url: string; model_count: number }>(
+    `/api/v1/admin/llm/providers/${encodeURIComponent(providerId)}/test`,
+    { method: 'POST' },
+  ),
+  llmModels: () => request<{ models: LLMModel[] }>('/api/v1/admin/llm/models'),
+  createLlmModel: (payload: LLMModelWrite) => request<LLMModel>(
+    '/api/v1/admin/llm/models',
+    { method: 'POST', body: JSON.stringify(payload) },
+  ),
+  updateLlmModel: (modelId: string, payload: LLMModelWrite) => request<LLMModel>(
+    `/api/v1/admin/llm/models/${encodeURIComponent(modelId)}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+  ),
+  deleteLlmModel: (modelId: string) => request<void>(
+    `/api/v1/admin/llm/models/${encodeURIComponent(modelId)}`,
+    { method: 'DELETE' },
+  ),
+  managedTools: () => request<{ tools: ManagedTool[] }>('/api/v1/admin/tools'),
+  createManagedTool: (payload: ManagedToolWrite) => request<ManagedTool>(
+    '/api/v1/admin/tools', { method: 'POST', body: JSON.stringify(payload) },
+  ),
+  updateManagedTool: (toolId: string, payload: ManagedToolWrite) => request<ManagedTool>(
+    `/api/v1/admin/tools/${encodeURIComponent(toolId)}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+  ),
+  testManagedTool: (toolId: string, input: Record<string, unknown>) => request<{ status: string; duration_ms: number; result: string }>(
+    `/api/v1/admin/tools/${encodeURIComponent(toolId)}/test`,
+    { method: 'POST', body: JSON.stringify({ input }) },
+  ),
+  deleteManagedTool: (toolId: string) => request<void>(
+    `/api/v1/admin/tools/${encodeURIComponent(toolId)}`, { method: 'DELETE' },
+  ),
   a2aRemotes: () => request<{ agents: RemoteA2AAgent[] }>('/api/v1/admin/a2a-remotes'),
   saveA2ARemotes: (agents: RemoteA2AAgent[]) =>
     request<Record<string, unknown>>(
@@ -176,6 +229,19 @@ export const api = {
   assets: () => request<{ skills: string[]; memory: string[] }>('/api/v1/admin/assets'),
   reload: () => request<Record<string, unknown>>('/api/v1/admin/reload', { method: 'POST' }),
   users: () => request<PlatformUser[]>('/api/v1/admin/users'),
+  roles: () => request<PlatformRoleDefinition[]>('/api/v1/admin/roles'),
+  permissions: () => request<{ permissions: RBACPermission[] }>('/api/v1/admin/roles/permissions'),
+  createRole: (payload: { slug: string; name: string; description: string; permissions: string[] }) =>
+    request<PlatformRoleDefinition>('/api/v1/admin/roles', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  updateRole: (slug: string, payload: { name: string; description: string; permissions: string[] }) =>
+    request<PlatformRoleDefinition>(`/api/v1/admin/roles/${encodeURIComponent(slug)}`, {
+      method: 'PUT', body: JSON.stringify(payload),
+    }),
+  deleteRole: (slug: string) => request<void>(
+    `/api/v1/admin/roles/${encodeURIComponent(slug)}`, { method: 'DELETE' },
+  ),
   createUser: (payload: {
     username: string
     password: string
@@ -216,4 +282,8 @@ export const api = {
       `/api/v1/threads/${encodeURIComponent(threadId)}/a2ui/actions`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
+  verifyAdminKey: (key: string) => request<void>(
+    '/api/v1/admin/verify-key',
+    { method: 'POST', body: JSON.stringify({ key }) },
+  ),
 }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.agents.middleware import (
@@ -55,14 +55,17 @@ def create_tool_audit_middleware(config: dict[str, Any]) -> Any:
     include_result = bool(config.get("include_result", False))
 
     @wrap_tool_call
-    def tool_audit(request: Any, handler: Callable[[Any], Any]) -> Any:
+    async def tool_audit(
+        request: Any,
+        handler: Callable[[Any], Awaitable[Any]],
+    ) -> Any:
         tool_name = getattr(request, "name", type(request).__name__)
         if include_args:
             logger.info("Agent tool call started: tool=%s args=%r", tool_name, request)
         else:
             logger.info("Agent tool call started: tool=%s", tool_name)
 
-        result = handler(request)
+        result = await handler(request)
         if include_result:
             logger.info("Agent tool call completed: tool=%s result=%r", tool_name, result)
         else:

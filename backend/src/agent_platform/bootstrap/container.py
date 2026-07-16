@@ -19,7 +19,9 @@ from agent_platform.application.agents.components import (
 from agent_platform.application.agents.definitions import FileAgentDefinitionRepository
 from agent_platform.application.agents.mcp import MCPServerRegistry
 from agent_platform.application.agents.middleware import MiddlewareRegistry
+from agent_platform.application.agents.model_catalog import ModelCatalogService
 from agent_platform.application.agents.provider import AgentProvider
+from agent_platform.application.agents.tool_catalog import ManagedToolCatalogService
 from agent_platform.application.agents.tools import ToolRegistry
 from agent_platform.application.agents.validation import AgentDefinitionValidator
 from agent_platform.application.conversation.coordinator import ConversationCoordinator
@@ -48,9 +50,11 @@ class ApplicationContainer:
     agent_definitions: FileAgentDefinitionRepository
     agent_provider: AgentProvider
     tool_registry: ToolRegistry
+    tool_catalog: ManagedToolCatalogService
     middleware_registry: MiddlewareRegistry
     mcp_registry: MCPServerRegistry
     model_registry: ModelRegistry
+    model_catalog: ModelCatalogService
     response_formats: ResponseFormatRegistry
     state_schemas: StateSchemaRegistry
     context_schemas: ContextSchemaRegistry

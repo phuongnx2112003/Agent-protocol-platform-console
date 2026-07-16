@@ -28,6 +28,7 @@ class Settings(BaseSettings):
         alias="JWT_SECRET_KEY",
         min_length=32,
     )
+    python_tool_runner_socket: str = "/var/run/agent-tools/runner.sock"
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_issuer: str = Field(default="agent-protocol-platform", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="agent-platform-console", alias="JWT_AUDIENCE")

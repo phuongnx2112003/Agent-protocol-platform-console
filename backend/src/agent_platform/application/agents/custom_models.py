@@ -101,12 +101,12 @@ class ChatOllamaNativeReasoning(BaseChatModel):
                             "id": call.get("id") or f"call_{index}",
                             "type": "function",
                             "function": {
+                                "index": index,
                                 "name": call["name"],
-                                "arguments": json.dumps(
-                                    call.get("args", {}),
-                                    ensure_ascii=False,
-                                    separators=(",", ":"),
-                                ),
+                                # Ollama-native expects an object here. A JSON
+                                # string is the OpenAI-compatible shape and
+                                # breaks the next turn after a tool result.
+                                "arguments": call.get("args", {}),
                             },
                         }
                         for index, call in enumerate(message.tool_calls)
@@ -469,8 +469,10 @@ class ChatOllamaNativeReasoning(BaseChatModel):
         *,
         run_manager: CallbackManagerForLLMRun | None,
     ) -> Iterator[ChatGenerationChunk]:
+        emitted = False
         tool_chunks = self._extract_tool_call_chunks(data)
         if tool_chunks:
+            emitted = True
             yield ChatGenerationChunk(
                 message=AIMessageChunk(
                     content="",
@@ -481,6 +483,7 @@ class ChatOllamaNativeReasoning(BaseChatModel):
 
         content, reasoning = self._extract_message_fields(data)
         if reasoning:
+            emitted = True
             yield ChatGenerationChunk(
                 message=AIMessageChunk(
                     content="",
@@ -489,6 +492,7 @@ class ChatOllamaNativeReasoning(BaseChatModel):
                 )
             )
         if content:
+            emitted = True
             chunk = ChatGenerationChunk(
                 message=AIMessageChunk(
                     content=content,
@@ -498,3 +502,9 @@ class ChatOllamaNativeReasoning(BaseChatModel):
             if run_manager:
                 run_manager.on_llm_new_token(content, chunk=chunk)
             yield chunk
+        if data.get("done") and not emitted:
+            # Ollama may finish the turn with no textual content after a tool
+            # result. LangChain still requires one generation chunk.
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content="", response_metadata=data)
+            )

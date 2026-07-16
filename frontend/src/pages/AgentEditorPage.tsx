@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Copy, Save, Trash2 } from 'lucide-react'
+import { AlertTriangle, Bot, CheckCircle2, Copy, Save, ScrollText, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { JsonEditor } from '@/components/JsonEditor'
 import { TagInput } from '@/components/TagInput'
 import { Badge, Button, Card, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
-import { emptyAgent } from '@/lib/defaults'
-import type { AgentDefinition, ModelDefinition, NamedComponentDefinition } from '@/types'
+import { emptyAgent, emptyModel } from '@/lib/defaults'
+import type { AgentDefinition, Capabilities, ModelDefinition, NamedComponentDefinition } from '@/types'
 import { useAuthStore } from '@/store/auth'
 
 type Tab = 'general' | 'capabilities' | 'runtime' | 'subagents' | 'raw'
@@ -23,6 +23,7 @@ export function AgentEditorPage() {
   const agents = useQuery({ queryKey: ['agents'], queryFn: api.agents })
   const capabilities = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities })
   const assets = useQuery({ queryKey: ['assets'], queryFn: api.assets })
+  const managedModels = useQuery({ queryKey: ['llm-models'], queryFn: api.llmModels })
   const [agent, setAgent] = useState<AgentDefinition | null>(null)
   const [tab, setTab] = useState<Tab>('general')
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
@@ -73,7 +74,10 @@ export function AgentEditorPage() {
     [agent?.middleware, middlewareNames],
   )
 
-  if (agents.isLoading || capabilities.isLoading || assets.isLoading || !agent) return <LoadingBlock />
+  if (agents.isLoading || capabilities.isLoading || assets.isLoading || managedModels.isLoading || !agent) return <LoadingBlock />
+
+  const promptLines = agent.system_prompt ? agent.system_prompt.split('\n').length : 0
+  const promptWords = agent.system_prompt.trim() ? agent.system_prompt.trim().split(/\s+/).length : 0
 
   const update = <K extends keyof AgentDefinition>(key: K, value: AgentDefinition[K]) =>
     setAgent((current) => current ? { ...current, [key]: value } : current)
@@ -123,15 +127,40 @@ export function AgentEditorPage() {
             </div>
           </Card>
 
-          <Card className="span-2">
-            <div className="card-header"><h2>System prompt</h2><small>{agent.system_prompt.length.toLocaleString()} ký tự</small></div>
-            <Textarea className="prompt-editor" rows={16} value={agent.system_prompt} onChange={(event) => update('system_prompt', event.target.value)} />
+          <Card className="span-2 system-prompt-card">
+            <div className="system-prompt-heading">
+              <div className="system-prompt-title">
+                <span className="system-prompt-icon"><ScrollText size={19} /></span>
+                <div>
+                  <h2>System prompt</h2>
+                  <p>Định nghĩa vai trò, nguyên tắc hành vi và cách agent sử dụng công cụ.</p>
+                </div>
+              </div>
+              <Badge tone={agent.system_prompt.trim() ? 'info' : 'warning'}>{agent.system_prompt.trim() ? 'Đã cấu hình' : 'Chưa có nội dung'}</Badge>
+            </div>
+            <div className="prompt-editor-shell">
+              <div className="prompt-editor-toolbar"><span><Sparkles size={15} />Chỉ dẫn nền tảng</span><small>Markdown và văn bản thuần</small></div>
+              <Textarea className="prompt-editor" rows={16} spellCheck={false} placeholder="Mô tả vai trò, mục tiêu, quy tắc sử dụng tool và định dạng đầu ra mong muốn…" value={agent.system_prompt} onChange={(event) => update('system_prompt', event.target.value)} />
+              <div className="prompt-editor-footer">
+                <span>Nội dung này được gửi vào mọi lượt gọi model của agent.</span>
+                <div><span>{promptLines.toLocaleString()} dòng</span><span>{promptWords.toLocaleString()} từ</span><strong>{agent.system_prompt.length.toLocaleString()} ký tự</strong></div>
+              </div>
+            </div>
           </Card>
 
           <Card className="span-2">
-            <div className="card-header"><h2>Model</h2></div>
-            <div className="form-grid">
-              <Field label="Registered model"><Select value={agent.model.registry_name ?? ''} onChange={(event) => update('model', { ...agent.model, registry_name: event.target.value || null, model_name: event.target.value ? null : agent.model.model_name })}><option value="">Direct provider config</option>{(capabilities.data?.models ?? []).map((name) => <option key={name}>{name}</option>)}</Select></Field>
+            <div className="card-header"><h2>LLM Model</h2><Link className="text-link" to="/llm-providers">Quản lý providers & keys →</Link></div>
+            <Field label="Model đã cấu hình" hint="Chọn model dùng chung. API key được lấy an toàn từ provider trong database."><Select value={agent.model.registry_name ?? ''} onChange={(event) => {
+              const registryName = event.target.value
+              update('model', registryName ? { ...emptyModel(), registry_name: registryName, model_name: null, base_url: null, api_key_secret: null } : emptyModel())
+            }}><option value="">Cấu hình trực tiếp (legacy/advanced)</option>{(managedModels.data?.models ?? []).filter((model) => model.ready || model.registry_name === agent.model.registry_name).map((model) => <option key={model.id} value={model.registry_name}>{model.provider_name} · {model.display_name}{model.ready ? '' : ' (chưa sẵn sàng)'}</option>)}</Select></Field>
+            {agent.model.registry_name ? (() => {
+              const selected = managedModels.data?.models.find((model) => model.registry_name === agent.model.registry_name)
+              return <div className="selection-summary"><Bot size={20} /><div><strong>{selected?.display_name ?? agent.model.registry_name}</strong><span>{selected ? `${selected.provider_name} · ${selected.model_id}` : 'Model registry hiện không khả dụng'}</span></div><Badge tone={selected?.ready ? 'success' : 'warning'}>{selected?.ready ? 'Ready' : 'Check provider'}</Badge></div>
+            })() : <details className="advanced-panel" open>
+              <summary>Cấu hình model trực tiếp</summary>
+              <div className="form-grid">
+              <div className="alert alert-info span-2">Khuyến nghị tạo provider/model trong menu LLM Providers. Chế độ này chỉ giữ để tương thích cấu hình cũ.</div>
               <Field label="Adapter"><Select disabled={Boolean(agent.model.registry_name)} value={agent.model.adapter} onChange={(event) => update('model', { ...agent.model, adapter: event.target.value as ModelDefinition['adapter'] })}><option value="openai_compatible">OpenAI-compatible</option><option value="ollama_native">Ollama native /api/chat</option></Select></Field>
               <Field label="Model name"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.model_name ?? ''} onChange={(event) => update('model', { ...agent.model, model_name: event.target.value || null })} /></Field>
               <Field label="Base URL"><Input disabled={Boolean(agent.model.registry_name)} value={agent.model.base_url ?? ''} onChange={(event) => update('model', { ...agent.model, base_url: event.target.value || null })} /></Field>
@@ -146,7 +175,8 @@ export function AgentEditorPage() {
               <Field label="Static headers"><JsonEditor value={agent.model.headers} onChange={(headers) => update('model', { ...agent.model, headers })} rows={6} /></Field>
               <Field label="Headers from secrets" hint="Map header name → environment secret name."><JsonEditor value={agent.model.headers_from_secrets} onChange={(headers_from_secrets) => update('model', { ...agent.model, headers_from_secrets })} rows={6} /></Field>
               <Field label={agent.model.adapter === 'ollama_native' ? 'Provider request options' : 'Extra model kwargs'}><JsonEditor value={agent.model.extra} onChange={(extra) => update('model', { ...agent.model, extra })} rows={7} /></Field>
-            </div>
+              </div>
+            </details>}
           </Card>
         </div>
       ) : null}
@@ -154,12 +184,16 @@ export function AgentEditorPage() {
       {tab === 'capabilities' ? (
         <div className="editor-grid">
           <Card>
-            <div className="card-header"><h2>Native tools</h2><Badge>{agent.tool_names.length}</Badge></div>
-            <TagInput value={agent.tool_names} suggestions={capabilities.data?.tools} onChange={(value) => update('tool_names', value)} />
+            <div className="card-header"><h2>Tools</h2><Badge>{agent.tool_names.length} đã chọn</Badge></div>
+            <p className="muted">Chọn khả năng agent được phép gọi. <Link className="text-link" to="/tools">Tạo và quản lý HTTP tool →</Link></p>
+            <div className="choice-grid">{(capabilities.data?.tools ?? []).map((name) => <label key={name} className={agent.tool_names.includes(name) ? 'selected' : ''}><input type="checkbox" checked={agent.tool_names.includes(name)} onChange={(event) => update('tool_names', event.target.checked ? [...agent.tool_names, name] : agent.tool_names.filter((item) => item !== name))} /><span><strong>{name}</strong><small>{name === 'emit_a2ui' ? 'Tạo giao diện tương tác A2UI' : name === 'delegate_to_remote_agent' ? 'Ủy quyền tác vụ cho A2A agent' : 'Tool được đăng ký ở backend'}</small></span></label>)}</div>
+            {!(capabilities.data?.tools ?? []).length ? <p className="muted">Backend chưa đăng ký native tool nào.</p> : null}
           </Card>
           <Card>
-            <div className="card-header"><h2>MCP servers</h2><Badge>{agent.mcp.server_names.length}</Badge></div>
-            <TagInput value={agent.mcp.server_names} suggestions={capabilities.data?.mcp_servers} onChange={(server_names) => update('mcp', { ...agent.mcp, server_names })} />
+            <div className="card-header"><h2>MCP servers</h2><Badge>{agent.mcp.server_names.length} đã chọn</Badge></div>
+            <p className="muted">Chọn server để nạp tool động. <Link className="text-link" to="/mcp">Cấu hình MCP server →</Link></p>
+            <div className="choice-grid compact">{(capabilities.data?.mcp_servers ?? []).map((name) => <label key={name} className={agent.mcp.server_names.includes(name) ? 'selected' : ''}><input type="checkbox" checked={agent.mcp.server_names.includes(name)} onChange={(event) => update('mcp', { ...agent.mcp, server_names: event.target.checked ? [...agent.mcp.server_names, name] : agent.mcp.server_names.filter((item) => item !== name) })} /><span><strong>{name}</strong><small>MCP server đang bật</small></span></label>)}</div>
+            {!(capabilities.data?.mcp_servers ?? []).length ? <div className="alert alert-info">Chưa có MCP server nào đang bật.</div> : null}
             <Field label="Tool allowlist"><TagInput value={agent.mcp.tool_allowlist} onChange={(tool_allowlist) => update('mcp', { ...agent.mcp, tool_allowlist })} /></Field>
             <Field label="Tool denylist"><TagInput value={agent.mcp.tool_denylist} onChange={(tool_denylist) => update('mcp', { ...agent.mcp, tool_denylist })} /></Field>
             <label className="switch-row"><input type="checkbox" checked={agent.mcp.handle_tool_errors} onChange={(event) => update('mcp', { ...agent.mcp, handle_tool_errors: event.target.checked })} /><span>Handle MCP tool errors</span></label>
@@ -220,20 +254,49 @@ export function AgentEditorPage() {
             </div>
           </Card>
           <Card>
-            <div className="card-header"><h2>Filesystem permissions</h2></div>
-            <JsonEditor value={agent.permissions} onChange={(value) => update('permissions', value)} rows={15} />
+            <div className="card-header"><h2>Filesystem permissions</h2><Button size="sm" variant="secondary" onClick={() => update('permissions', [...agent.permissions, { operations: ['read'], paths: ['/'], mode: 'allow' }])}>Thêm rule</Button></div>
+            <p className="muted">Chọn thao tác, đường dẫn và cách xử lý. Không cần viết JSON.</p>
+            <div className="stack-list">
+              {agent.permissions.map((rule, index) => <div className="config-row" key={`permission-${index}`}>
+                <div><strong>Rule {index + 1}</strong><button type="button" onClick={() => update('permissions', agent.permissions.filter((_, position) => position !== index))}>Xóa</button></div>
+                <div className="form-grid">
+                  <Field label="Mode"><Select value={rule.mode} onChange={(event) => update('permissions', agent.permissions.map((item, position) => position === index ? { ...item, mode: event.target.value as typeof rule.mode } : item))}><option value="allow">Allow</option><option value="deny">Deny</option><option value="interrupt">Interrupt</option></Select></Field>
+                  <Field label="Operations"><div className="choice-inline">{(['read', 'write'] as const).map((operation) => <label key={operation}><input type="checkbox" checked={rule.operations.includes(operation)} onChange={(event) => update('permissions', agent.permissions.map((item, position) => position === index ? { ...item, operations: event.target.checked ? [...new Set([...item.operations, operation])] : item.operations.filter((value) => value !== operation) } : item))} />{operation}</label>)}</div></Field>
+                  <Field className="span-2" label="Paths" hint="Nhấn Enter sau mỗi đường dẫn, ví dụ /workspace/**"><TagInput value={rule.paths} onChange={(paths) => update('permissions', agent.permissions.map((item, position) => position === index ? { ...item, paths } : item))} /></Field>
+                </div>
+              </div>)}
+              {!agent.permissions.length ? <p className="muted">Chưa có permission rule.</p> : null}
+            </div>
           </Card>
           <Card>
-            <div className="card-header"><h2>Interrupt rules</h2></div>
-            <JsonEditor value={agent.interrupt_on} onChange={(value) => update('interrupt_on', value)} rows={15} />
+            <div className="card-header"><h2>Interrupt rules</h2><Button size="sm" variant="secondary" onClick={() => update('interrupt_on', { ...agent.interrupt_on, tool_call: { allowed_decisions: ['approve', 'edit', 'reject', 'respond'] } })}>Thêm rule</Button></div>
+            <p className="muted">Chọn sự kiện cần người dùng duyệt trước khi agent tiếp tục.</p>
+            <div className="stack-list">
+              {Object.entries(agent.interrupt_on).map(([eventName, value]) => {
+                type InterruptDecision = 'approve' | 'edit' | 'reject' | 'respond'
+                const configured = typeof value === 'boolean' ? null : value as { allowed_decisions?: InterruptDecision[]; description?: string | null }
+                const allowed = configured?.allowed_decisions ?? ['approve', 'edit', 'reject', 'respond']
+                const rule = { enabled: typeof value === 'boolean' ? value : true, allowed_decisions: allowed }
+                return <div className="config-row" key={eventName}>
+                  <div><strong>{eventName}</strong><button type="button" onClick={() => { const next = { ...agent.interrupt_on }; delete next[eventName]; update('interrupt_on', next) }}>Xóa</button></div>
+                  <label className="switch-row"><input type="checkbox" checked={rule.enabled} onChange={(event) => update('interrupt_on', { ...agent.interrupt_on, [eventName]: event.target.checked })} /><span>Bật interrupt</span></label>
+                  {rule.enabled && typeof value !== 'boolean' ? <Field label="Allowed decisions"><div className="choice-inline">{(['approve', 'edit', 'reject', 'respond'] as const).map((decision) => <label key={decision}><input type="checkbox" checked={allowed.includes(decision)} onChange={(event) => update('interrupt_on', { ...agent.interrupt_on, [eventName]: { ...configured, allowed_decisions: event.target.checked ? [...new Set([...allowed, decision])] : allowed.filter((item) => item !== decision) } })} />{decision}</label>)}</div></Field> : null}
+                </div>
+              })}
+              {!Object.keys(agent.interrupt_on).length ? <p className="muted">Không yêu cầu duyệt thủ công.</p> : null}
+            </div>
           </Card>
           <Card>
             <div className="card-header"><h2>Response format</h2></div>
-            <JsonEditor value={agent.response_format} onChange={(value) => update('response_format', value)} rows={12} />
+            <Field label="Định dạng trả lời" hint="Chọn format đã đăng ký; JSON Schema tùy chỉnh vẫn có thể nhập ở Raw JSON."><Select value={agent.response_format?.registry_name ?? (agent.response_format?.json_schema ? '__custom__' : '')} onChange={(event) => update('response_format', event.target.value === '' ? null : event.target.value === '__custom__' ? { json_schema: {} } : { registry_name: event.target.value })}><option value="">Mặc định (text)</option>{capabilities.data?.response_formats.map((name) => <option key={name} value={name}>{name}</option>)}<option value="__custom__">JSON Schema tùy chỉnh (Raw JSON)</option></Select></Field>
           </Card>
           <Card>
-            <div className="card-header"><h2>Seed files</h2></div>
-            <JsonEditor value={agent.seed_files} onChange={(value) => update('seed_files', value)} rows={12} />
+            <div className="card-header"><h2>Seed files</h2><Button size="sm" variant="secondary" onClick={() => update('seed_files', [...agent.seed_files, { virtual_path: '/workspace/', source_path: '' }])}>Thêm file</Button></div>
+            <p className="muted">Ánh xạ file asset vào filesystem ảo của agent.</p>
+            <div className="stack-list">
+              {agent.seed_files.map((file, index) => <div className="key-value-row" key={`seed-${index}`}><Input aria-label="Virtual path" placeholder="Virtual path" value={file.virtual_path} onChange={(event) => update('seed_files', agent.seed_files.map((item, position) => position === index ? { ...item, virtual_path: event.target.value } : item))} /><Input aria-label="Source path" placeholder="Source path" value={file.source_path} onChange={(event) => update('seed_files', agent.seed_files.map((item, position) => position === index ? { ...item, source_path: event.target.value } : item))} /><Button type="button" variant="danger" size="sm" onClick={() => update('seed_files', agent.seed_files.filter((_, position) => position !== index))}>Xóa</Button></div>)}
+              {!agent.seed_files.length ? <p className="muted">Chưa có seed file.</p> : null}
+            </div>
           </Card>
           <Card className="span-2">
             <div className="card-header"><h2>Backend advanced configuration</h2></div>
@@ -243,11 +306,20 @@ export function AgentEditorPage() {
       ) : null}
 
       {tab === 'subagents' ? (
-        <Card>
-          <div className="card-header"><h2>Inline subagents</h2><Badge>{agent.subagents.length}</Badge></div>
-          <p className="muted">Editor JSON giữ được toàn bộ model, tools, MCP, middleware, skills, permissions, interrupt và response format của từng subagent.</p>
-          <JsonEditor value={agent.subagents} onChange={(value) => update('subagents', value)} rows={28} />
-        </Card>
+        <div className="editor-grid">
+          <Card className="span-2">
+            <div className="card-header"><div><h2>Inline subagents</h2><p className="muted">Tạo agent chuyên trách với cấu hình riêng, không cần viết JSON.</p></div><Button size="sm" variant="secondary" onClick={() => update('subagents', [...agent.subagents, emptySubagent(agent.subagents.length + 1)])}>Thêm subagent</Button></div>
+            <div className="stack-list">
+              {agent.subagents.map((subagent, index) => <SubagentEditor key={`${subagent.name}-${index}`} subagent={subagent} index={index} capabilities={capabilities.data!} skills={assets.data?.skills ?? []} models={managedModels.data?.models ?? []} onChange={(value) => update('subagents', agent.subagents.map((item, position) => position === index ? value : item))} onDelete={() => update('subagents', agent.subagents.filter((_, position) => position !== index))} />)}
+              {!agent.subagents.length ? <p className="muted">Chưa có inline subagent. Nhấn “Thêm subagent” để bắt đầu.</p> : null}
+            </div>
+          </Card>
+          <Card className="span-2">
+            <div className="card-header"><h2>Registered subagents</h2><Badge>{agent.registered_subagent_names.length}</Badge></div>
+            <p className="muted">Chọn các subagent đã đăng ký sẵn ở backend.</p>
+            <TagInput value={agent.registered_subagent_names} suggestions={capabilities.data?.registered_subagents} onChange={(value) => update('registered_subagent_names', value)} />
+          </Card>
+        </div>
       ) : null}
 
       {tab === 'raw' ? (
@@ -267,4 +339,25 @@ function formatError(error: unknown): string {
     return `${error.code}: ${error.message}${suffix}`
   }
   return error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định'
+}
+
+function emptySubagent(index: number): AgentDefinition['subagents'][number] {
+  return { name: `subagent-${index}`, description: '', system_prompt: 'You are a specialized subagent.', tool_names: [], mcp: { server_names: [], tool_allowlist: [], tool_denylist: [], handle_tool_errors: true, tool_name_prefix: false }, model: null, middleware: [], skills: [], permissions: [], interrupt_on: {}, response_format: null }
+}
+
+function SubagentEditor({ subagent, index, capabilities, skills, models, onChange, onDelete }: { subagent: AgentDefinition['subagents'][number]; index: number; capabilities: Capabilities; skills: string[]; models: Array<{ registry_name: string; provider_name: string; display_name: string; ready: boolean }>; onChange: (value: AgentDefinition['subagents'][number]) => void; onDelete: () => void }) {
+  const selectedModel = subagent.model?.registry_name ?? ''
+  return <div className="config-row subagent-editor">
+    <div className="card-header"><div><h3>{subagent.name || `Subagent ${index + 1}`}</h3><p className="muted">{subagent.description || 'Chưa có mô tả'}</p></div><Button type="button" size="sm" variant="danger" onClick={onDelete}>Xóa</Button></div>
+    <div className="form-grid">
+      <Field label="Tên subagent"><Input value={subagent.name} onChange={(event) => onChange({ ...subagent, name: event.target.value })} /></Field>
+      <Field label="Mô tả"><Input value={subagent.description} onChange={(event) => onChange({ ...subagent, description: event.target.value })} /></Field>
+      <Field className="span-2" label="System prompt"><Textarea rows={6} value={subagent.system_prompt} onChange={(event) => onChange({ ...subagent, system_prompt: event.target.value })} /></Field>
+      <Field className="span-2" label="LLM model"><Select value={selectedModel} onChange={(event) => onChange({ ...subagent, model: event.target.value ? { ...emptyModel(), registry_name: event.target.value, model_name: null, base_url: null, api_key_secret: null } : null })}><option value="">Dùng model của parent agent</option>{models.filter((model) => model.ready || model.registry_name === selectedModel).map((model) => <option key={model.registry_name} value={model.registry_name}>{model.provider_name} · {model.display_name}{model.ready ? '' : ' (chưa sẵn sàng)'}</option>)}</Select></Field>
+    </div>
+    <div className="subagent-section"><strong>Tools</strong><div className="choice-grid compact">{capabilities.tools.map((name) => <label key={name} className={subagent.tool_names.includes(name) ? 'selected' : ''}><input type="checkbox" checked={subagent.tool_names.includes(name)} onChange={(event) => onChange({ ...subagent, tool_names: event.target.checked ? [...subagent.tool_names, name] : subagent.tool_names.filter((item) => item !== name) })} /><span>{name}</span></label>)}</div></div>
+    <div className="subagent-section"><strong>MCP servers</strong><div className="choice-grid compact">{capabilities.mcp_servers.map((name) => <label key={name} className={subagent.mcp.server_names.includes(name) ? 'selected' : ''}><input type="checkbox" checked={subagent.mcp.server_names.includes(name)} onChange={(event) => onChange({ ...subagent, mcp: { ...subagent.mcp, server_names: event.target.checked ? [...subagent.mcp.server_names, name] : subagent.mcp.server_names.filter((item) => item !== name) } })} /><span>{name}</span></label>)}</div><Field label="Tool allowlist"><TagInput value={subagent.mcp.tool_allowlist} onChange={(tool_allowlist) => onChange({ ...subagent, mcp: { ...subagent.mcp, tool_allowlist } })} /></Field></div>
+    <Field label="Skills"><TagInput value={subagent.skills} suggestions={skills} onChange={(value) => onChange({ ...subagent, skills: value })} /></Field>
+    <details className="advanced-panel"><summary>Advanced subagent settings</summary><p className="muted">Middleware, filesystem permissions, interrupt và response format nâng cao có thể chỉnh trong Raw JSON.</p><JsonEditor value={{ middleware: subagent.middleware, permissions: subagent.permissions, interrupt_on: subagent.interrupt_on, response_format: subagent.response_format }} onChange={(value) => onChange({ ...subagent, ...value as Pick<typeof subagent, 'middleware' | 'permissions' | 'interrupt_on' | 'response_format'> })} rows={10} /></details>
+  </div>
 }

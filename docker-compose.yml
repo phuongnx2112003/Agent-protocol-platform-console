@@ -19,7 +19,7 @@ services:
       POSTGRES_USER: agent
       POSTGRES_PASSWORD: agent
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,6 +41,30 @@ services:
         condition: service_healthy
     restart: "no"
 
+  tool-runner:
+    build:
+      context: ./backend
+    command:
+      - sh
+      - -c
+      - rm -f /var/run/agent-tools/runner.sock && umask 077 && uvicorn agent_platform.tool_runner:app --uds /var/run/agent-tools/runner.sock
+    network_mode: "none"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - tool_runner_socket:/var/run/agent-tools
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 512m
+    restart: unless-stopped
+
   api:
     build:
       context: ./backend
@@ -50,9 +74,13 @@ services:
       REDIS_URL: redis://redis:6379/0
       POSTGRES_URL: postgresql://agent:agent@postgres:5432/agent
       PUBLIC_BASE_URL: http://localhost:8000
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:5173"]'
+      PYTHON_TOOL_RUNNER_SOCKET: /var/run/agent-tools/runner.sock
     ports:
       - "8000:8000"
+    extra_hosts:
+      # Linux does not create this Docker Desktop hostname automatically.
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy
@@ -60,10 +88,13 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      tool-runner:
+        condition: service_started
     volumes:
       # Agent/MCP/A2A configuration must be writable for the admin console.
       - ./backend/configs:/app/configs
       - ./backend/resources:/app/resources:ro
+      - tool_runner_socket:/var/run/agent-tools
     restart: unless-stopped
 
   admin-web:
@@ -80,3 +111,4 @@ services:
 volumes:
   redis_data:
   postgres_data:
+  tool_runner_socket:

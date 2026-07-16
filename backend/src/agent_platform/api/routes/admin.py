@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_platform.application.agents.admin import (
     A2ARemotesUpdate,
@@ -11,6 +11,8 @@ from agent_platform.application.agents.admin import (
     SaveAgentRequest,
 )
 from agent_platform.application.agents.definitions import AgentDefinition
+from agent_platform.application.agents.model_catalog import ModelWrite, ProviderWrite
+from agent_platform.application.agents.tool_catalog import ManagedToolWrite, ToolTestRequest
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.core.errors import AgentPlatformError, ErrorCode
 from agent_platform.security.dependencies import (
@@ -132,6 +134,110 @@ async def list_mcp_servers(
     return {"servers": [item.model_dump(mode="json") for item in servers]}
 
 
+@router.get("/tools")
+async def list_managed_tools(
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.TOOLS_READ))],
+) -> dict[str, Any]:
+    tools = await container.tool_catalog.list_tools()
+    return {"tools": [item.model_dump(mode="json") for item in tools]}
+
+
+@router.post("/tools", status_code=status.HTTP_201_CREATED)
+async def create_managed_tool(
+    payload: ManagedToolWrite,
+    request: Request,
+    container: Container,
+    principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.tool_catalog.save_tool(None, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await container.audit_service.record(
+        actor=audit_actor(request, principal), action="tool.create", resource_type="tool",
+        resource_id=result.name, outcome="success", after=_safe_tool_audit(result),
+    )
+    return result.model_dump(mode="json")
+
+
+@router.put("/tools/{tool_id}")
+async def update_managed_tool(
+    tool_id: str,
+    payload: ManagedToolWrite,
+    request: Request,
+    container: Container,
+    principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
+) -> dict[str, Any]:
+    current = next(
+        (
+            item
+            for item in await container.tool_catalog.list_tools()
+            if item.id == tool_id
+        ),
+        None,
+    )
+    if current and (current.name != payload.name or (current.enabled and not payload.enabled)):
+        if current.name in await _referenced_tools(container):
+            raise HTTPException(status_code=409, detail="Tool is still used by an agent")
+    try:
+        result = await container.tool_catalog.save_tool(tool_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await container.agent_provider.invalidate_all()
+    await container.audit_service.record(
+        actor=audit_actor(request, principal), action="tool.update", resource_type="tool",
+        resource_id=result.name, outcome="success",
+        before=_safe_tool_audit(current) if current else None, after=_safe_tool_audit(result),
+    )
+    return result.model_dump(mode="json")
+
+
+@router.post("/tools/{tool_id}/test")
+async def test_managed_tool(
+    tool_id: str,
+    payload: ToolTestRequest,
+    request: Request,
+    container: Container,
+    principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.tool_catalog.test_tool(tool_id, payload.input)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await container.audit_service.record(
+        actor=audit_actor(request, principal), action="tool.test", resource_type="tool",
+        resource_id=tool_id, outcome="success", metadata={"duration_ms": result["duration_ms"]},
+    )
+    return result
+
+
+@router.delete("/tools/{tool_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_managed_tool(
+    tool_id: str,
+    request: Request,
+    container: Container,
+    principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
+) -> None:
+    current = next(
+        (
+            item
+            for item in await container.tool_catalog.list_tools()
+            if item.id == tool_id
+        ),
+        None,
+    )
+    if current and current.name in await _referenced_tools(container):
+        raise HTTPException(status_code=409, detail="Tool is still used by an agent")
+    await container.tool_catalog.delete_tool(tool_id)
+    await container.agent_provider.invalidate_all()
+    await container.audit_service.record(
+        actor=audit_actor(request, principal), action="tool.delete", resource_type="tool",
+        resource_id=current.name if current else tool_id, outcome="success",
+        before=_safe_tool_audit(current) if current else None,
+    )
+
+
 @router.put("/mcp-servers")
 async def save_mcp_servers(
     payload: MCPServersUpdate,
@@ -148,6 +254,129 @@ async def save_mcp_servers(
         "servers": len(payload.servers),
         "config_revision": await container.config_admin.current_revision(),
     }
+
+
+@router.get("/llm/providers")
+async def list_llm_providers(
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_READ))],
+) -> dict[str, Any]:
+    providers = await container.model_catalog.list_providers()
+    return {"providers": [item.model_dump(mode="json") for item in providers]}
+
+
+@router.post("/llm/providers", status_code=status.HTTP_201_CREATED)
+async def create_llm_provider(
+    payload: ProviderWrite,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.model_catalog.save_provider(None, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return result.model_dump(mode="json")
+
+
+@router.put("/llm/providers/{provider_id}")
+async def update_llm_provider(
+    provider_id: str,
+    payload: ProviderWrite,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.model_catalog.save_provider(provider_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await container.agent_provider.invalidate_all()
+    return result.model_dump(mode="json")
+
+
+@router.post("/llm/providers/{provider_id}/test")
+async def test_llm_provider(
+    provider_id: str,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        return await container.model_catalog.test_provider(provider_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/llm/providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_llm_provider(
+    provider_id: str,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> None:
+    models = [
+        item for item in await container.model_catalog.list_models()
+        if item.provider_id == provider_id
+    ]
+    referenced = await _referenced_registered_models(container)
+    blocked = sorted(item.registry_name for item in models if item.registry_name in referenced)
+    if blocked:
+        raise HTTPException(
+            status_code=409,
+            detail="Provider models are still used by agents: " + ", ".join(blocked),
+        )
+    await container.model_catalog.delete_provider(provider_id)
+    await container.agent_provider.invalidate_all()
+
+
+@router.get("/llm/models")
+async def list_llm_models(
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_READ))],
+) -> dict[str, Any]:
+    models = await container.model_catalog.list_models()
+    return {"models": [item.model_dump(mode="json") for item in models]}
+
+
+@router.post("/llm/models", status_code=status.HTTP_201_CREATED)
+async def create_llm_model(
+    payload: ModelWrite,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.model_catalog.save_model(None, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return result.model_dump(mode="json")
+
+
+@router.put("/llm/models/{model_id}")
+async def update_llm_model(
+    model_id: str,
+    payload: ModelWrite,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        result = await container.model_catalog.save_model(model_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await container.agent_provider.invalidate_all()
+    return result.model_dump(mode="json")
+
+
+@router.delete("/llm/models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_llm_model(
+    model_id: str,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
+) -> None:
+    model = next(
+        (item for item in await container.model_catalog.list_models() if item.id == model_id),
+        None,
+    )
+    if model and model.registry_name in await _referenced_registered_models(container):
+        raise HTTPException(status_code=409, detail="Model is still used by an agent")
+    await container.model_catalog.delete_model(model_id)
+    await container.agent_provider.invalidate_all()
 
 
 @router.get("/a2a-remotes")
@@ -210,3 +439,29 @@ def _list_relative_files(root: Path, directory: Path, pattern: str) -> list[str]
         for path in directory.rglob(pattern)
         if path.is_file()
     )
+
+
+async def _referenced_registered_models(container: ApplicationContainer) -> set[str]:
+    values: set[str] = set()
+    for definition in await container.agent_definitions.list_all():
+        if definition.model.registry_name:
+            values.add(definition.model.registry_name)
+        for subagent in definition.subagents:
+            if subagent.model and subagent.model.registry_name:
+                values.add(subagent.model.registry_name)
+    return values
+
+
+async def _referenced_tools(container: ApplicationContainer) -> set[str]:
+    values: set[str] = set()
+    for definition in await container.agent_definitions.list_all():
+        values.update(definition.tool_names)
+        for subagent in definition.subagents:
+            values.update(subagent.tool_names)
+    return values
+
+
+def _safe_tool_audit(tool: Any) -> dict[str, Any]:
+    data = tool.model_dump(mode="json")
+    data.pop("api_key_hint", None)
+    return data
