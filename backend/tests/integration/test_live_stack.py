@@ -234,7 +234,9 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
     )
     assert started.status_code in {200, 202}, started.text
     first_events = stream_until(client, a2ui_thread, admin_token, "user_input_requested")
-    request_event = next(item for item in first_events if item["event_type"] == "user_input_requested")
+    request_event = next(
+        item for item in first_events if item["event_type"] == "user_input_requested"
+    )
     a2ui_event = next(item for item in first_events if item["event_type"] == "a2ui_message")
     surface_id = a2ui_event["payload"]["message"]["createSurface"]["surfaceId"]
     run_id = request_event["run_id"]

@@ -40,9 +40,7 @@ def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
                         "content": reasoning,
                         "message_type": type(message).__name__,
                         "metadata": json_safe(stream_metadata),
-                        "response_metadata": json_safe(
-                            getattr(message, "response_metadata", None)
-                        ),
+                        "response_metadata": json_safe(getattr(message, "response_metadata", None)),
                         "namespace": namespace,
                     },
                 )
@@ -59,9 +57,7 @@ def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
                         "message_type": type(message).__name__,
                         "tool_call_chunks": tool_call_chunks,
                         "metadata": json_safe(stream_metadata),
-                        "response_metadata": json_safe(
-                            getattr(message, "response_metadata", None)
-                        ),
+                        "response_metadata": json_safe(getattr(message, "response_metadata", None)),
                         "namespace": namespace,
                     },
                 )

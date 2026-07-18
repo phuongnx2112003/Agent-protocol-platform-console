@@ -65,9 +65,7 @@ class PlatformAgentExecutor(AgentExecutor):
 
         container = self._container_getter()
         thread_id = task.context_id or task.id
-        client_message_id = str(
-            getattr(context.message, "message_id", None) or uuid4()
-        )
+        client_message_id = str(getattr(context.message, "message_id", None) or uuid4())
         cursor = await container.event_store.latest_id(thread_id)
         await container.coordinator.submit(
             thread_id=thread_id,
@@ -153,10 +151,7 @@ class PlatformAgentExecutor(AgentExecutor):
                 return
 
             if event.event_type == "run_completed":
-                final_text = (
-                    "".join(text_parts).strip()
-                    or "Task completed without text output."
-                )
+                final_text = "".join(text_parts).strip() or "Task completed without text output."
                 await updater.add_artifact(
                     parts=[new_text_part(text=final_text, media_type="text/plain")]
                 )

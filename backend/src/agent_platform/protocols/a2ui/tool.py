@@ -21,12 +21,8 @@ def _legacy_text(value: Any) -> str:
         label = value.get("label")
         item_value = value.get("value")
         if label is not None or item_value is not None:
-            return ": ".join(
-                str(item) for item in (label, item_value) if item is not None
-            )
-        return "\n".join(
-            filter(None, (_legacy_text(item) for item in value.values()))
-        )
+            return ": ".join(str(item) for item in (label, item_value) if item is not None)
+        return "\n".join(filter(None, (_legacy_text(item) for item in value.values())))
     return str(value) if value is not None else ""
 
 

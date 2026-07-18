@@ -23,7 +23,8 @@ BASIC_CATALOG: dict[str, Any] = {
         "Grid": {
             "description": "Responsive grid layout",
             "properties": {
-                "children": {"type": "array"}, "columns": {"type": "number"},
+                "children": {"type": "array"},
+                "columns": {"type": "number"},
                 "gap": {"type": "number"},
             },
         },
@@ -51,7 +52,8 @@ BASIC_CATALOG: dict[str, Any] = {
         "Alert": {
             "description": "Status or notification message",
             "properties": {
-                "title": {"type": "string"}, "text": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
                 "tone": {"type": "string"},
             },
         },
@@ -65,23 +67,28 @@ BASIC_CATALOG: dict[str, Any] = {
                     "type": "string",
                     "enum": ["text", "number", "email", "tel", "date", "password", "url"],
                 },
-                "required": {"type": "boolean"}, "minLength": {"type": "number"},
+                "required": {"type": "boolean"},
+                "minLength": {"type": "number"},
                 "maxLength": {"type": "number"},
             },
         },
         "Textarea": {
             "description": "Multiline editable field bound to the data model",
             "properties": {
-                "label": {"type": "string"}, "path": {"type": "string"},
-                "placeholder": {"type": "string"}, "rows": {"type": "number"},
+                "label": {"type": "string"},
+                "path": {"type": "string"},
+                "placeholder": {"type": "string"},
+                "rows": {"type": "number"},
                 "required": {"type": "boolean"},
             },
         },
         "Select": {
             "description": "Select field bound to the data model",
             "properties": {
-                "label": {"type": "string"}, "path": {"type": "string"},
-                "placeholder": {"type": "string"}, "options": {"type": "array"},
+                "label": {"type": "string"},
+                "path": {"type": "string"},
+                "placeholder": {"type": "string"},
+                "options": {"type": "array"},
             },
         },
         "Checkbox": {
@@ -96,7 +103,8 @@ BASIC_CATALOG: dict[str, Any] = {
                     "type": "object",
                     "description": "A2UI action definition; no executable code is allowed",
                 },
-                "variant": {"type": "string"}, "disabled": {"type": "boolean"},
+                "variant": {"type": "string"},
+                "disabled": {"type": "boolean"},
             },
         },
         "Link": {
@@ -159,6 +167,5 @@ class A2UICatalogRegistry:
         unknown = sorted(set(component_names) - supported)
         if unknown:
             raise ValueError(
-                f"A2UI catalog {catalog_id!r} does not contain component(s): "
-                + ", ".join(unknown)
+                f"A2UI catalog {catalog_id!r} does not contain component(s): " + ", ".join(unknown)
             )

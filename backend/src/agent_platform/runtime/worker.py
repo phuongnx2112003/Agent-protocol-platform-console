@@ -35,8 +35,8 @@ from agent_platform.observability.metrics import (
     AGENT_RUN_DURATION,
     AGENT_RUNS,
 )
-from agent_platform.runtime.streaming import normalize_stream_item
 from agent_platform.runtime.json_utils import json_safe
+from agent_platform.runtime.streaming import normalize_stream_item
 
 logger = logging.getLogger(__name__)
 RunnableConfig = dict[str, Any]
@@ -255,9 +255,7 @@ class WorkerRuntime:
         if resume_value is not None:
             input_state = Command(resume=resume_value)
         else:
-            input_state = {
-                "messages": [HumanMessage(content=turn.content, id=turn.message_id)]
-            }
+            input_state = {"messages": [HumanMessage(content=turn.content, id=turn.message_id)]}
         run_config = self._with_run_metadata(
             start_config,
             external_thread_id=execution.thread_id,
@@ -296,9 +294,7 @@ class WorkerRuntime:
                         )
                         return outcome
                 for event_type, payload in normalize_stream_item(item):
-                    await self._publish(
-                        execution.thread_id, run_id, event_type, payload
-                    )
+                    await self._publish(execution.thread_id, run_id, event_type, payload)
 
             outcome = "completed"
             await self._publish(execution.thread_id, run_id, "run_completed", {})
@@ -308,9 +304,7 @@ class WorkerRuntime:
             await self._repository.update_active_status(
                 thread_id=execution.thread_id, run_id=run_id, status="drained"
             )
-            await self._publish(
-                execution.thread_id, run_id, "run_drained", {"reason": exc.reason}
-            )
+            await self._publish(execution.thread_id, run_id, "run_drained", {"reason": exc.reason})
             return outcome
         except asyncio.CancelledError:
             outcome = "cancelled"
@@ -481,9 +475,7 @@ class WorkerRuntime:
             {"command_id": command.command_id, "mode": command.mode.value},
         )
 
-    async def _dequeue_or_mark_idle(
-        self, *, thread_id: str, run_id: str
-    ) -> PendingTurn | None:
+    async def _dequeue_or_mark_idle(self, *, thread_id: str, run_id: str) -> PendingTurn | None:
         token = uuid4().hex
         async with self._repository.thread_start_lock(
             thread_id=thread_id,
@@ -524,15 +516,11 @@ class WorkerRuntime:
             for seed in definition.seed_files:
                 source = (root / seed.source_path).resolve()
                 source.relative_to(root)
-                files[seed.virtual_path] = create_file_data(
-                    source.read_text(encoding="utf-8")
-                )
+                files[seed.virtual_path] = create_file_data(source.read_text(encoding="utf-8"))
             initial_state["files"] = files
         return await graph.aupdate_state(bare, initial_state)
 
-    async def _set_active(
-        self, *, execution: LocalExecution, run_id: str, status: str
-    ) -> None:
+    async def _set_active(self, *, execution: LocalExecution, run_id: str, status: str) -> None:
         definition = execution.resolved_agent.definition
         await self._repository.set_active(
             ActiveRun(

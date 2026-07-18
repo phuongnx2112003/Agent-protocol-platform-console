@@ -26,9 +26,7 @@ class A2AClientService:
                 agent=card,
                 client_config=ClientConfig(streaming=True),
             )
-            request = SendMessageRequest(
-                message=new_text_message(text, role=Role.ROLE_USER)
-            )
+            request = SendMessageRequest(message=new_text_message(text, role=Role.ROLE_USER))
             chunks: list[dict[str, Any]] = []
             try:
                 async for chunk in client.send_message(request):

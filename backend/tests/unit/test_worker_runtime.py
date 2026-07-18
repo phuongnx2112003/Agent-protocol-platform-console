@@ -153,8 +153,7 @@ class FakeEventStore:
         async with self.condition:
             await asyncio.wait_for(
                 self.condition.wait_for(
-                    lambda: sum(e.event_type == event_type for e in self.events)
-                    >= count
+                    lambda: sum(e.event_type == event_type for e in self.events) >= count
                 ),
                 timeout=3,
             )
@@ -202,9 +201,7 @@ async def test_worker_merge_current_preserves_old_progress() -> None:
     )
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:merge-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:merge-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]
@@ -242,9 +239,7 @@ async def test_worker_latest_only_uses_pre_run_checkpoint() -> None:
     )
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:latest-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:latest-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]
@@ -273,9 +268,7 @@ async def test_worker_runs_separate_turn_from_fifo_queue() -> None:
     await repository.enqueue_turn("queue-worker", make_turn("second", "m2"))
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:queue-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:queue-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]

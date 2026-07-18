@@ -21,9 +21,7 @@ from agent_platform.application.agents.custom_models import ChatOllamaNativeReas
 from agent_platform.core.errors import ResourceNotFoundError
 from agent_platform.security.models import LLMModelRecord, LLMProviderRecord
 
-ProviderType = Literal[
-    "openai_compatible", "anthropic", "google_genai", "ollama_native"
-]
+ProviderType = Literal["openai_compatible", "anthropic", "google_genai", "ollama_native"]
 
 
 class ProviderWrite(BaseModel):
@@ -86,18 +84,20 @@ class ModelCatalogService:
         registry: ModelRegistry,
         encryption_secret: str,
     ) -> None:
-        key = base64.urlsafe_b64encode(
-            hashlib.sha256(encryption_secret.encode("utf-8")).digest()
-        )
+        key = base64.urlsafe_b64encode(hashlib.sha256(encryption_secret.encode("utf-8")).digest())
         self._cipher = Fernet(key)
         self._sessions = sessions
         self._registry = registry
 
     async def list_providers(self) -> list[ProviderResponse]:
         async with self._sessions() as session:
-            providers = list((await session.scalars(
-                select(LLMProviderRecord).order_by(LLMProviderRecord.name)
-            )).all())
+            providers = list(
+                (
+                    await session.scalars(
+                        select(LLMProviderRecord).order_by(LLMProviderRecord.name)
+                    )
+                ).all()
+            )
             models = list((await session.scalars(select(LLMModelRecord))).all())
         by_provider: dict[str, list[LLMModelRecord]] = {}
         for model in models:
@@ -120,10 +120,15 @@ class ModelCatalogService:
             now = datetime.now(UTC)
             if record is None:
                 record = LLMProviderRecord(
-                    id=str(uuid4()), created_at=now, updated_at=now,
-                    slug=payload.slug, name=payload.name,
-                    provider_type=payload.provider_type, base_url=payload.base_url,
-                    headers=payload.headers, enabled=payload.enabled,
+                    id=str(uuid4()),
+                    created_at=now,
+                    updated_at=now,
+                    slug=payload.slug,
+                    name=payload.name,
+                    provider_type=payload.provider_type,
+                    base_url=payload.base_url,
+                    headers=payload.headers,
+                    enabled=payload.enabled,
                 )
                 session.add(record)
             record.slug = payload.slug
@@ -143,9 +148,13 @@ class ModelCatalogService:
                 record.api_key_hint = self._key_hint(payload.api_key)
             await session.commit()
             await session.refresh(record)
-            models = list((await session.scalars(
-                select(LLMModelRecord).where(LLMModelRecord.provider_id == record.id)
-            )).all())
+            models = list(
+                (
+                    await session.scalars(
+                        select(LLMModelRecord).where(LLMModelRecord.provider_id == record.id)
+                    )
+                ).all()
+            )
         await self.refresh_registry()
         return self._provider_response(record, models)
 
@@ -193,14 +202,16 @@ class ModelCatalogService:
             providers = {
                 item.id: item for item in (await session.scalars(select(LLMProviderRecord))).all()
             }
-            models = list((await session.scalars(
-                select(LLMModelRecord).order_by(LLMModelRecord.display_name)
-            )).all())
+            models = list(
+                (
+                    await session.scalars(
+                        select(LLMModelRecord).order_by(LLMModelRecord.display_name)
+                    )
+                ).all()
+            )
         return [self._model_response(model, providers[model.provider_id]) for model in models]
 
-    async def save_model(
-        self, model_id: str | None, payload: ModelWrite
-    ) -> ModelResponse:
+    async def save_model(self, model_id: str | None, payload: ModelWrite) -> ModelResponse:
         async with self._sessions() as session:
             provider = await session.get(LLMProviderRecord, payload.provider_id)
             if provider is None:
@@ -237,9 +248,13 @@ class ModelCatalogService:
             providers = {
                 item.id: item for item in (await session.scalars(select(LLMProviderRecord))).all()
             }
-            models = list((await session.scalars(
-                select(LLMModelRecord).where(LLMModelRecord.enabled.is_(True))
-            )).all())
+            models = list(
+                (
+                    await session.scalars(
+                        select(LLMModelRecord).where(LLMModelRecord.enabled.is_(True))
+                    )
+                ).all()
+            )
         resolved: dict[str, Any] = {}
         for model in models:
             provider = providers[model.provider_id]
@@ -287,13 +302,9 @@ class ModelCatalogService:
         if not provider.api_key_ciphertext:
             return None
         try:
-            return self._cipher.decrypt(
-                provider.api_key_ciphertext.encode("ascii")
-            ).decode("utf-8")
+            return self._cipher.decrypt(provider.api_key_ciphertext.encode("ascii")).decode("utf-8")
         except InvalidToken as exc:
-            raise RuntimeError(
-                f"Cannot decrypt API key for provider {provider.slug!r}"
-            ) from exc
+            raise RuntimeError(f"Cannot decrypt API key for provider {provider.slug!r}") from exc
 
     def _provider_headers(self, provider: LLMProviderRecord) -> dict[str, str]:
         headers = dict(provider.headers or {})
@@ -318,27 +329,38 @@ class ModelCatalogService:
     ) -> ProviderResponse:
         ready = provider.enabled and self._provider_ready(provider)
         return ProviderResponse(
-            id=provider.id, slug=provider.slug, name=provider.name,
-            provider_type=provider.provider_type, base_url=provider.base_url,
+            id=provider.id,
+            slug=provider.slug,
+            name=provider.name,
+            provider_type=provider.provider_type,
+            base_url=provider.base_url,
             has_api_key=bool(provider.api_key_ciphertext),
-            api_key_hint=provider.api_key_hint, headers=dict(provider.headers or {}),
-            enabled=provider.enabled, model_count=len(models),
+            api_key_hint=provider.api_key_hint,
+            headers=dict(provider.headers or {}),
+            enabled=provider.enabled,
+            model_count=len(models),
             ready_model_count=sum(model.enabled and ready for model in models),
-            created_at=provider.created_at, updated_at=provider.updated_at,
+            created_at=provider.created_at,
+            updated_at=provider.updated_at,
         )
 
-    def _model_response(
-        self, model: LLMModelRecord, provider: LLMProviderRecord
-    ) -> ModelResponse:
+    def _model_response(self, model: LLMModelRecord, provider: LLMProviderRecord) -> ModelResponse:
         return ModelResponse(
-            id=model.id, provider_id=model.provider_id,
-            provider_slug=provider.slug, provider_name=provider.name,
+            id=model.id,
+            provider_id=model.provider_id,
+            provider_slug=provider.slug,
+            provider_name=provider.name,
             provider_type=provider.provider_type,
-            registry_name=model.registry_name, display_name=model.display_name,
-            model_id=model.model_id, temperature=model.temperature,
-            timeout_seconds=model.timeout_seconds, max_retries=model.max_retries,
-            enable_thinking=model.enable_thinking, extra=dict(model.extra or {}),
+            registry_name=model.registry_name,
+            display_name=model.display_name,
+            model_id=model.model_id,
+            temperature=model.temperature,
+            timeout_seconds=model.timeout_seconds,
+            max_retries=model.max_retries,
+            enable_thinking=model.enable_thinking,
+            extra=dict(model.extra or {}),
             enabled=model.enabled,
             ready=model.enabled and provider.enabled and self._provider_ready(provider),
-            created_at=model.created_at, updated_at=model.updated_at,
+            created_at=model.created_at,
+            updated_at=model.updated_at,
         )

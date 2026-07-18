@@ -104,8 +104,7 @@ class DynamicAgentFactory:
             definition.subagents
         )
         registered_subagents = [
-            self._subagents.resolve(name)
-            for name in definition.registered_subagent_names
+            self._subagents.resolve(name) for name in definition.registered_subagent_names
         ]
         tool_names = list(definition.tool_names)
         if "emit_a2ui" in tool_names and "request_user_input" not in tool_names:
@@ -134,13 +133,16 @@ class DynamicAgentFactory:
         system_prompt = definition.system_prompt
         if "emit_a2ui" in definition.tool_names:
             system_prompt = (
-                f"{system_prompt}\n\nUI execution rule: When the user asks for a UI, form, or interactive component, "
+                f"{system_prompt}\n\nUI execution rule: When the user asks for a UI, form, "
+                "or interactive component, "
                 "use reasonable defaults and call emit_a2ui in the current turn before answering. "
-                "Do not ask about optional framework or styling choices unless UI generation is impossible. "
+                "Do not ask about optional framework or styling choices unless UI generation "
+                "is impossible. "
                 "Only ask a clarifying question when a required fact is genuinely missing. "
                 "When you are uncertain about a required choice, do not ask a plain-text question: "
-                "call request_user_input with an A2UI clarification form using Select (radio-style choices), "
-                "Checkbox, or Input plus a Button action. This tool pauses the graph until submission; "
+                "call request_user_input with an A2UI clarification form using Select "
+                "(radio-style choices), Checkbox, or Input plus a Button action. "
+                "This tool pauses the graph until submission; "
                 "treat its returned data model as the user's answer and continue in the same run."
             )
 
@@ -310,8 +312,7 @@ class DynamicAgentFactory:
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise RuntimeError(
-                f"Agent component {owner!r} contains duplicate tool names: "
-                + ", ".join(duplicates)
+                f"Agent component {owner!r} contains duplicate tool names: " + ", ".join(duplicates)
             )
 
 
@@ -355,8 +356,7 @@ class AgentProvider:
         keys = [
             key
             for key in self._cache
-            if key.agent_id == agent_id
-            and (version is None or key.version == version)
+            if key.agent_id == agent_id and (version is None or key.version == version)
         ]
         for key in keys:
             bundle = self._cache.pop(key, None)

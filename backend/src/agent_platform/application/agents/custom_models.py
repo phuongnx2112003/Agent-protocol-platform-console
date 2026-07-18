@@ -314,9 +314,7 @@ class ChatOllamaNativeReasoning(BaseChatModel):
                 "tools_count": len(payload.get("tools") or []),
             }
             reason = (
-                response.reason_phrase
-                if isinstance(response, httpx.Response)
-                else response.reason
+                response.reason_phrase if isinstance(response, httpx.Response) else response.reason
             )
             raise RuntimeError(
                 "Ollama-native chat request failed "
@@ -342,7 +340,6 @@ class ChatOllamaNativeReasoning(BaseChatModel):
         if not isinstance(value, dict):
             raise RuntimeError("Chat stream frame must be a JSON object")
         return value
-
 
     def _sync_session(self) -> requests.Session:
         session = requests.Session()
@@ -406,13 +403,16 @@ class ChatOllamaNativeReasoning(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         payload = self._build_payload(messages, stop=stop, stream=True, kwargs=kwargs)
-        with self._sync_session() as session, session.post(
-            self.chat_url,
-            json=payload,
-            headers=self.headers,
-            timeout=self.timeout,
-            stream=True,
-        ) as response:
+        with (
+            self._sync_session() as session,
+            session.post(
+                self.chat_url,
+                json=payload,
+                headers=self.headers,
+                timeout=self.timeout,
+                stream=True,
+            ) as response,
+        ):
             self._raise_for_status(response, payload)
             for raw_line in response.iter_lines(decode_unicode=True):
                 if raw_line is None:
@@ -505,6 +505,4 @@ class ChatOllamaNativeReasoning(BaseChatModel):
         if data.get("done") and not emitted:
             # Ollama may finish the turn with no textual content after a tool
             # result. LangChain still requires one generation chunk.
-            yield ChatGenerationChunk(
-                message=AIMessageChunk(content="", response_metadata=data)
-            )
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", response_metadata=data))

@@ -52,9 +52,7 @@ class MCPServerRegistry:
         if not self._config_path.exists():
             self._servers = {}
             return
-        payload = MCPServerFile.model_validate_json(
-            self._config_path.read_text(encoding="utf-8")
-        )
+        payload = MCPServerFile.model_validate_json(self._config_path.read_text(encoding="utf-8"))
         servers: dict[str, MCPServerDefinition] = {}
         for server in payload.servers:
             if server.name in servers:

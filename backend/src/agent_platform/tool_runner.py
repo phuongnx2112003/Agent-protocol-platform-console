@@ -19,7 +19,7 @@ class ExecuteRequest(BaseModel):
     timeout_seconds: float = Field(default=10, gt=0, le=120)
 
 
-WRAPPER = r'''import asyncio, contextlib, inspect, io, json, sys
+WRAPPER = r"""import asyncio, contextlib, inspect, io, json, sys
 payload = json.loads(sys.stdin.read())
 namespace = {"__name__": "__tool__"}
 class LimitedWriter(io.StringIO):
@@ -47,7 +47,7 @@ try:
 except Exception as exc:
     print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False))
     sys.exit(1)
-'''
+"""
 
 
 def _isolate_child() -> None:
@@ -64,7 +64,10 @@ def _isolate_child() -> None:
 @app.post("/execute")
 async def execute(payload: ExecuteRequest) -> dict[str, Any]:
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", "-c", WRAPPER,
+        sys.executable,
+        "-I",
+        "-c",
+        WRAPPER,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

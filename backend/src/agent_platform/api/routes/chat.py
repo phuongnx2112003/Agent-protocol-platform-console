@@ -82,9 +82,7 @@ async def delete_thread(
     if isinstance(binding, dict):
         checkpoint = container.checkpointer_registry.resolve("postgres")
         if checkpoint is not None:
-            checkpoint_thread_id = (
-                f"{binding['agent_id']}:v{binding['version']}:{thread_id}"
-            )
+            checkpoint_thread_id = f"{binding['agent_id']}:v{binding['version']}:{thread_id}"
             await checkpoint.adelete_thread(checkpoint_thread_id)
     await container.a2ui_service.delete_thread(thread_id)
     await container.repository.delete_thread(thread_id)
@@ -114,6 +112,7 @@ async def stream_events(
 ) -> StreamingResponse:
     container: ApplicationContainer = request.app.state.container
     cursor = last_event_id or request.headers.get("Last-Event-ID") or ("0-0" if replay else "$")
+
     async def generator() -> AsyncIterator[str]:
         async for event_id, fields in container.event_store.stream(
             thread_id=thread_id, last_event_id=cursor

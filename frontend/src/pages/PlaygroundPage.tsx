@@ -235,8 +235,6 @@ export function PlaygroundPage() {
   const send = async () => {
     if (!selectedAgent || !content.trim()) return
     setError('')
-    if (status !== 'running' && status !== 'draining') {
-    }
     try {
       const context = JSON.parse(contextText) as Record<string, unknown>
       const response = await api.submitMessage(threadId, {

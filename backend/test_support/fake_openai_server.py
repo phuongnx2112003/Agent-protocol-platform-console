@@ -9,7 +9,12 @@ HOST = "0.0.0.0"
 PORT = 8080
 
 
-def _chunk(*, content: str = "", finish_reason: str | None = None, tool_calls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def _chunk(
+    *,
+    content: str = "",
+    finish_reason: str | None = None,
+    tool_calls: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     delta: dict[str, Any] = {}
     if content:
         delta["content"] = content
@@ -63,33 +68,79 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(message, dict)
         )
         resumed = any(
-            isinstance(message, dict) and message.get("role") == "tool"
-            for message in messages
+            isinstance(message, dict) and message.get("role") == "tool" for message in messages
         )
         clarification = json.dumps(
             [
-                {"version": "v0.9.1", "createSurface": {"surfaceId": "e2e-clarification", "catalogId": "basic-v1"}},
-                {"version": "v0.9.1", "updateComponents": {"surfaceId": "e2e-clarification", "components": [
-                    {"id": "root", "component": "Card", "title": "Clarification", "children": ["choice", "submit"]},
-                    {"id": "choice", "component": "Input", "label": "Choice", "path": "/choice", "required": True},
-                    {"id": "submit", "component": "Button", "text": "Submit", "action": {"name": "submit_clarification"}},
-                ]}},
+                {
+                    "version": "v0.9.1",
+                    "createSurface": {"surfaceId": "e2e-clarification", "catalogId": "basic-v1"},
+                },
+                {
+                    "version": "v0.9.1",
+                    "updateComponents": {
+                        "surfaceId": "e2e-clarification",
+                        "components": [
+                            {
+                                "id": "root",
+                                "component": "Card",
+                                "title": "Clarification",
+                                "children": ["choice", "submit"],
+                            },
+                            {
+                                "id": "choice",
+                                "component": "Input",
+                                "label": "Choice",
+                                "path": "/choice",
+                                "required": True,
+                            },
+                            {
+                                "id": "submit",
+                                "component": "Button",
+                                "text": "Submit",
+                                "action": {"name": "submit_clarification"},
+                            },
+                        ],
+                    },
+                },
             ],
             separators=(",", ":"),
         )
         should_interrupt = e2e_interrupt and not resumed and bool(request.get("tools"))
         if not request.get("stream"):
             if should_interrupt:
-                self._json(200, {
-                    "id": "chatcmpl-integration",
-                    "object": "chat.completion",
-                    "created": int(time.time()),
-                    "model": request.get("model", "integration-model"),
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": [{
-                        "id": "call_e2e_input", "type": "function", "function": {"name": "request_user_input", "arguments": json.dumps({"messages_json": clarification})}
-                    }]}, "finish_reason": "tool_calls"}],
-                    "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
-                })
+                self._json(
+                    200,
+                    {
+                        "id": "chatcmpl-integration",
+                        "object": "chat.completion",
+                        "created": int(time.time()),
+                        "model": request.get("model", "integration-model"),
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": None,
+                                    "tool_calls": [
+                                        {
+                                            "id": "call_e2e_input",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "request_user_input",
+                                                "arguments": json.dumps(
+                                                    {"messages_json": clarification}
+                                                ),
+                                            },
+                                        }
+                                    ],
+                                },
+                                "finish_reason": "tool_calls",
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
+                    },
+                )
                 return
             self._json(
                 200,
@@ -119,7 +170,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         if should_interrupt:
-            tool_call = {"index": 0, "id": "call_e2e_input", "type": "function", "function": {"name": "request_user_input", "arguments": json.dumps({"messages_json": clarification})}}
+            tool_call = {
+                "index": 0,
+                "id": "call_e2e_input",
+                "type": "function",
+                "function": {
+                    "name": "request_user_input",
+                    "arguments": json.dumps({"messages_json": clarification}),
+                },
+            }
             for payload in (_chunk(tool_calls=[tool_call]), _chunk(finish_reason="tool_calls")):
                 self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
                 self.wfile.flush()

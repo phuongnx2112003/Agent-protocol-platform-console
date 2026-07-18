@@ -78,9 +78,7 @@ def create_a2a_application(
     routes = [*create_agent_card_routes(card), *create_jsonrpc_routes(handler, "/")]
     middleware = []
     if settings.a2a_auth_mode == "bearer":
-        middleware.append(
-            Middleware(A2ABearerAuthMiddleware, tokens=settings.a2a_bearer_tokens)
-        )
+        middleware.append(Middleware(A2ABearerAuthMiddleware, tokens=settings.a2a_bearer_tokens))
     return A2AApplicationResources(
         app=Starlette(routes=routes, middleware=middleware),
         task_store=task_store,
@@ -92,9 +90,7 @@ def _create_task_store(settings: Settings) -> tuple[TaskStore, AsyncEngine | Non
     if settings.a2a_task_store_backend == "memory":
         return InMemoryTaskStore(), None
 
-    database_url = _to_async_sqlalchemy_url(
-        settings.a2a_database_url or settings.postgres_url
-    )
+    database_url = _to_async_sqlalchemy_url(settings.a2a_database_url or settings.postgres_url)
     engine = create_async_engine(
         database_url,
         pool_pre_ping=True,

@@ -81,8 +81,10 @@ def require_permission(permission: Permission) -> Callable:
 
 def audit_actor(request: Request, principal: Principal) -> AuditActor:
     forwarded = request.headers.get("x-forwarded-for")
-    ip_address = forwarded.split(",", 1)[0].strip() if forwarded else (
-        request.client.host if request.client else None
+    ip_address = (
+        forwarded.split(",", 1)[0].strip()
+        if forwarded
+        else (request.client.host if request.client else None)
     )
     return AuditActor(
         user_id=principal.user_id,

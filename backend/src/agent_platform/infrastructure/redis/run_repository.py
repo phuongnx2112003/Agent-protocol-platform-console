@@ -63,9 +63,7 @@ class RedisRunRepository:
         )
 
     async def clear_active_if_run(self, *, thread_id: str, run_id: str) -> bool:
-        deleted = await self._redis.eval(
-            _CLEAR_ACTIVE_IF_RUN, 1, active_run_key(thread_id), run_id
-        )
+        deleted = await self._redis.eval(_CLEAR_ACTIVE_IF_RUN, 1, active_run_key(thread_id), run_id)
         return bool(deleted)
 
     async def enqueue_turn(self, thread_id: str, turn: PendingTurn) -> None:

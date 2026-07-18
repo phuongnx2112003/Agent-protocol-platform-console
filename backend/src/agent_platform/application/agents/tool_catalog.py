@@ -128,8 +128,14 @@ class ToolTestRequest(BaseModel):
 
 
 class ManagedToolCatalogService:
-    def __init__(self, *, sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry,
-                 encryption_secret: str, runner_socket: str) -> None:
+    def __init__(
+        self,
+        *,
+        sessions: async_sessionmaker[AsyncSession],
+        registry: ToolRegistry,
+        encryption_secret: str,
+        runner_socket: str,
+    ) -> None:
         key = base64.urlsafe_b64encode(hashlib.sha256(encryption_secret.encode()).digest())
         self._cipher = Fernet(key)
         self._sessions = sessions
@@ -138,9 +144,13 @@ class ManagedToolCatalogService:
 
     async def list_tools(self) -> list[ManagedToolResponse]:
         async with self._sessions() as session:
-            records = list((await session.scalars(
-                select(ManagedToolRecord).order_by(ManagedToolRecord.display_name)
-            )).all())
+            records = list(
+                (
+                    await session.scalars(
+                        select(ManagedToolRecord).order_by(ManagedToolRecord.display_name)
+                    )
+                ).all()
+            )
         return [self._response(record) for record in records]
 
     async def save_tool(
@@ -161,10 +171,23 @@ class ManagedToolCatalogService:
             if record is None:
                 record = ManagedToolRecord(id=str(uuid4()), created_at=now, updated_at=now)
                 session.add(record)
-            for field in ("name", "display_name", "description", "tool_type", "code",
-                          "url", "method", "headers",
-                          "auth_header", "auth_prefix", "input_schema", "response_mode",
-                          "timeout_seconds", "allow_private_network", "enabled"):
+            for field in (
+                "name",
+                "display_name",
+                "description",
+                "tool_type",
+                "code",
+                "url",
+                "method",
+                "headers",
+                "auth_header",
+                "auth_prefix",
+                "input_schema",
+                "response_mode",
+                "timeout_seconds",
+                "allow_private_network",
+                "enabled",
+            ):
                 setattr(record, field, getattr(payload, field))
             if payload.clear_api_key:
                 record.api_key_ciphertext = None
@@ -202,15 +225,20 @@ class ManagedToolCatalogService:
 
     async def refresh_registry(self) -> None:
         async with self._sessions() as session:
-            records = list((await session.scalars(
-                select(ManagedToolRecord).where(ManagedToolRecord.enabled.is_(True))
-            )).all())
+            records = list(
+                (
+                    await session.scalars(
+                        select(ManagedToolRecord).where(ManagedToolRecord.enabled.is_(True))
+                    )
+                ).all()
+            )
         tools = {record.name: self._build_tool(record) for record in records}
         self._registry.replace_managed(tools)
 
     def _build_tool(self, record: ManagedToolRecord) -> StructuredTool:
         async def invoke(**kwargs: Any) -> str:
             return await self._invoke(record, kwargs)
+
         return StructuredTool.from_function(
             coroutine=invoke,
             name=record.name,
@@ -255,13 +283,12 @@ class ManagedToolCatalogService:
         except ValueError as exc:
             raise ValueError("Tool expected JSON but endpoint returned another format") from exc
 
-    async def _invoke_python(
-        self, record: ManagedToolRecord, arguments: dict[str, Any]
-    ) -> str:
+    async def _invoke_python(self, record: ManagedToolRecord, arguments: dict[str, Any]) -> str:
         transport = httpx.AsyncHTTPTransport(uds=self._runner_socket)
         try:
             async with httpx.AsyncClient(
-                transport=transport, base_url="http://tool-runner",
+                transport=transport,
+                base_url="http://tool-runner",
                 timeout=record.timeout_seconds + 2,
             ) as client:
                 response = await client.post(
@@ -313,15 +340,26 @@ class ManagedToolCatalogService:
 
     def _response(self, record: ManagedToolRecord) -> ManagedToolResponse:
         return ManagedToolResponse(
-            id=record.id, name=record.name, display_name=record.display_name,
-            description=record.description, tool_type=record.tool_type,
-            code=record.code, url=record.url, method=record.method,
-            headers=dict(record.headers or {}), auth_header=record.auth_header,
-            auth_prefix=record.auth_prefix, has_api_key=bool(record.api_key_ciphertext),
-            api_key_hint=record.api_key_hint, input_schema=dict(record.input_schema or {}),
-            response_mode=record.response_mode, timeout_seconds=record.timeout_seconds,
-            allow_private_network=record.allow_private_network, enabled=record.enabled,
-            created_at=record.created_at, updated_at=record.updated_at,
+            id=record.id,
+            name=record.name,
+            display_name=record.display_name,
+            description=record.description,
+            tool_type=record.tool_type,
+            code=record.code,
+            url=record.url,
+            method=record.method,
+            headers=dict(record.headers or {}),
+            auth_header=record.auth_header,
+            auth_prefix=record.auth_prefix,
+            has_api_key=bool(record.api_key_ciphertext),
+            api_key_hint=record.api_key_hint,
+            input_schema=dict(record.input_schema or {}),
+            response_mode=record.response_mode,
+            timeout_seconds=record.timeout_seconds,
+            allow_private_network=record.allow_private_network,
+            enabled=record.enabled,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
         )
 
     @staticmethod

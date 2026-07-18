@@ -41,20 +41,26 @@ class RedisEventStore:
             key = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
             if not key.startswith(prefix) or not key.endswith(suffix):
                 continue
-            thread_id = key[len(prefix):-len(suffix)]
+            thread_id = key[len(prefix) : -len(suffix)]
             latest = await self._redis.xrevrange(key, count=1)
             if not latest:
                 continue
             event_id, fields = latest[0]
             decoded = {
-                (k.decode() if isinstance(k, bytes) else str(k)): (v.decode() if isinstance(v, bytes) else str(v))
+                (k.decode() if isinstance(k, bytes) else str(k)): (
+                    v.decode() if isinstance(v, bytes) else str(v)
+                )
                 for k, v in fields.items()
             }
-            result.append({
-                "thread_id": thread_id,
-                "latest_event_id": event_id.decode() if isinstance(event_id, bytes) else str(event_id),
-                "updated_at": decoded.get("created_at", ""),
-            })
+            result.append(
+                {
+                    "thread_id": thread_id,
+                    "latest_event_id": event_id.decode()
+                    if isinstance(event_id, bytes)
+                    else str(event_id),
+                    "updated_at": decoded.get("created_at", ""),
+                }
+            )
         result.sort(key=lambda item: item["updated_at"], reverse=True)
         return result[:limit]
 
@@ -64,9 +70,7 @@ class RedisEventStore:
         key = events_stream_key(thread_id)
         cursor = last_event_id
         while True:
-            records = await self._redis.xread(
-                streams={key: cursor}, count=100, block=block_ms
-            )
+            records = await self._redis.xread(streams={key: cursor}, count=100, block=block_ms)
             if not records:
                 yield "", {}
                 continue
@@ -78,7 +82,10 @@ class RedisEventStore:
     async def history(self, thread_id: str) -> list[tuple[str, AgentEvent]]:
         records = await self._redis.xrange(events_stream_key(thread_id))
         return [
-            (event_id.decode() if isinstance(event_id, bytes) else str(event_id), self.decode(fields))
+            (
+                event_id.decode() if isinstance(event_id, bytes) else str(event_id),
+                self.decode(fields),
+            )
             for event_id, fields in records
         ]
 

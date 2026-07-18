@@ -30,9 +30,9 @@ from agent_platform.application.agents.definitions import FileAgentDefinitionRep
 from agent_platform.application.agents.mcp import MCPServerRegistry, MCPToolProvider
 from agent_platform.application.agents.middleware import (
     MiddlewareRegistry,
+    create_human_in_the_loop_middleware,
     create_model_call_limit_middleware,
     create_model_retry_middleware,
-    create_human_in_the_loop_middleware,
     create_pii_middleware,
     create_todo_list_middleware,
     create_tool_audit_middleware,
@@ -80,15 +80,11 @@ from agent_platform.security.service import IdentityService
 from agent_platform.security.tokens import TokenService
 
 
-async def _setup_checkpointer_once(
-    *, redis: Redis, checkpointer: AsyncPostgresSaver
-) -> None:
+async def _setup_checkpointer_once(*, redis: Redis, checkpointer: AsyncPostgresSaver) -> None:
     if await redis.get(CHECKPOINTER_READY_KEY) == "1":
         return
     token = uuid4().hex
-    acquired = bool(
-        await redis.set(CHECKPOINTER_SETUP_LOCK_KEY, token, nx=True, ex=60)
-    )
+    acquired = bool(await redis.set(CHECKPOINTER_SETUP_LOCK_KEY, token, nx=True, ex=60))
     if acquired:
         try:
             await checkpointer.setup()
@@ -105,15 +101,11 @@ async def _setup_checkpointer_once(
     raise RuntimeError("Timed out waiting for PostgreSQL checkpointer setup")
 
 
-async def _setup_postgres_store_once(
-    *, redis: Redis, store: AsyncPostgresStore
-) -> None:
+async def _setup_postgres_store_once(*, redis: Redis, store: AsyncPostgresStore) -> None:
     if await redis.get(POSTGRES_STORE_READY_KEY) == "1":
         return
     token = uuid4().hex
-    acquired = bool(
-        await redis.set(POSTGRES_STORE_SETUP_LOCK_KEY, token, nx=True, ex=60)
-    )
+    acquired = bool(await redis.set(POSTGRES_STORE_SETUP_LOCK_KEY, token, nx=True, ex=60))
     if acquired:
         try:
             await store.setup()
@@ -194,10 +186,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 username_claim=settings.oidc_username_claim,
                 display_name_claim=settings.oidc_display_name_claim,
                 role_claim=settings.oidc_role_claim,
-                role_mapping={
-                    key: value
-                    for key, value in settings.oidc_role_mapping.items()
-                },
+                role_mapping={key: value for key, value in settings.oidc_role_mapping.items()},
                 role_resolver=identity_service.permissions_for_role,
             )
 
@@ -208,9 +197,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await initializer()
 
         repository = RedisRunRepository(redis)
-        event_store = RedisEventStore(
-            redis, max_length=settings.event_stream_max_length
-        )
+        event_store = RedisEventStore(redis, max_length=settings.event_stream_max_length)
         a2ui_catalogs = A2UICatalogRegistry()
         a2ui_service = A2UIService(
             redis=redis,
@@ -244,12 +231,8 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         middleware_registry = MiddlewareRegistry()
         middleware_registry.register("tool_audit", create_tool_audit_middleware)
         middleware_registry.register("tool_retry", create_tool_retry_middleware)
-        middleware_registry.register(
-            "model_call_limit", create_model_call_limit_middleware
-        )
-        middleware_registry.register(
-            "tool_call_limit", create_tool_call_limit_middleware
-        )
+        middleware_registry.register("model_call_limit", create_model_call_limit_middleware)
+        middleware_registry.register("tool_call_limit", create_tool_call_limit_middleware)
         middleware_registry.register("model_retry", create_model_retry_middleware)
         middleware_registry.register("todo_list", create_todo_list_middleware)
         middleware_registry.register("pii", create_pii_middleware)

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import re
+import zipfile
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-import re
-import zipfile
-from io import BytesIO
 
 from agent_platform.application.agents.admin import (
     A2ARemotesUpdate,
@@ -54,7 +54,11 @@ async def resolve_mcp_tools(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unable to start MCP server: {exc}",
         ) from exc
-    return {"tools": sorted({getattr(tool, "name", "") for tool in resolved.tools if getattr(tool, "name", "")})}
+    return {
+        "tools": sorted(
+            {getattr(tool, "name", "") for tool in resolved.tools if getattr(tool, "name", "")}
+        )
+    }
 
 
 @router.get("/overview")
@@ -186,8 +190,12 @@ async def create_managed_tool(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await container.audit_service.record(
-        actor=audit_actor(request, principal), action="tool.create", resource_type="tool",
-        resource_id=result.name, outcome="success", after=_safe_tool_audit(result),
+        actor=audit_actor(request, principal),
+        action="tool.create",
+        resource_type="tool",
+        resource_id=result.name,
+        outcome="success",
+        after=_safe_tool_audit(result),
     )
     return result.model_dump(mode="json")
 
@@ -201,11 +209,7 @@ async def update_managed_tool(
     principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
 ) -> dict[str, Any]:
     current = next(
-        (
-            item
-            for item in await container.tool_catalog.list_tools()
-            if item.id == tool_id
-        ),
+        (item for item in await container.tool_catalog.list_tools() if item.id == tool_id),
         None,
     )
     if current and (current.name != payload.name or (current.enabled and not payload.enabled)):
@@ -217,9 +221,13 @@ async def update_managed_tool(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await container.agent_provider.invalidate_all()
     await container.audit_service.record(
-        actor=audit_actor(request, principal), action="tool.update", resource_type="tool",
-        resource_id=result.name, outcome="success",
-        before=_safe_tool_audit(current) if current else None, after=_safe_tool_audit(result),
+        actor=audit_actor(request, principal),
+        action="tool.update",
+        resource_type="tool",
+        resource_id=result.name,
+        outcome="success",
+        before=_safe_tool_audit(current) if current else None,
+        after=_safe_tool_audit(result),
     )
     return result.model_dump(mode="json")
 
@@ -237,8 +245,12 @@ async def test_managed_tool(
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await container.audit_service.record(
-        actor=audit_actor(request, principal), action="tool.test", resource_type="tool",
-        resource_id=tool_id, outcome="success", metadata={"duration_ms": result["duration_ms"]},
+        actor=audit_actor(request, principal),
+        action="tool.test",
+        resource_type="tool",
+        resource_id=tool_id,
+        outcome="success",
+        metadata={"duration_ms": result["duration_ms"]},
     )
     return result
 
@@ -251,11 +263,7 @@ async def delete_managed_tool(
     principal: Annotated[Principal, Depends(require_permission(Permission.TOOLS_WRITE))],
 ) -> None:
     current = next(
-        (
-            item
-            for item in await container.tool_catalog.list_tools()
-            if item.id == tool_id
-        ),
+        (item for item in await container.tool_catalog.list_tools() if item.id == tool_id),
         None,
     )
     if current and current.name in await _referenced_tools(container):
@@ -263,8 +271,11 @@ async def delete_managed_tool(
     await container.tool_catalog.delete_tool(tool_id)
     await container.agent_provider.invalidate_all()
     await container.audit_service.record(
-        actor=audit_actor(request, principal), action="tool.delete", resource_type="tool",
-        resource_id=current.name if current else tool_id, outcome="success",
+        actor=audit_actor(request, principal),
+        action="tool.delete",
+        resource_type="tool",
+        resource_id=current.name if current else tool_id,
+        outcome="success",
         before=_safe_tool_audit(current) if current else None,
     )
 
@@ -343,7 +354,8 @@ async def delete_llm_provider(
     _: Annotated[Principal, Depends(require_permission(Permission.MODELS_WRITE))],
 ) -> None:
     models = [
-        item for item in await container.model_catalog.list_models()
+        item
+        for item in await container.model_catalog.list_models()
         if item.provider_id == provider_id
     ]
     referenced = await _referenced_registered_models(container)
@@ -458,7 +470,9 @@ async def upload_skill(
 ) -> dict[str, str]:
     """Upload a SKILL.md into the allowlisted agent skill assets."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
-        raise HTTPException(status_code=422, detail="Skill name must use lowercase letters, numbers, _ or -")
+        raise HTTPException(
+            status_code=422, detail="Skill name must use lowercase letters, numbers, _ or -"
+        )
     filename = Path(file.filename or "").name
     if filename.lower().endswith(".zip"):
         content = await file.read()

@@ -87,14 +87,23 @@ def upgrade() -> None:
         sa.column("updated_at", sa.DateTime(timezone=True)),
     )
     now = datetime.now(UTC)
-    op.bulk_insert(table, [
-        {
-            "id": str(uuid4()), "slug": slug, "name": name,
-            "provider_type": provider_type, "base_url": base_url,
-            "headers": {}, "enabled": False, "created_at": now, "updated_at": now,
-        }
-        for slug, name, provider_type, base_url in PROVIDERS
-    ])
+    op.bulk_insert(
+        table,
+        [
+            {
+                "id": str(uuid4()),
+                "slug": slug,
+                "name": name,
+                "provider_type": provider_type,
+                "base_url": base_url,
+                "headers": {},
+                "enabled": False,
+                "created_at": now,
+                "updated_at": now,
+            }
+            for slug, name, provider_type, base_url in PROVIDERS
+        ],
+    )
 
 
 def downgrade() -> None:

@@ -132,7 +132,6 @@ class AgentDefinitionValidator:
                     f"Agent {definition.agent_id!r} seed file does not exist: {source}"
                 )
 
-
     def _validate_model(self, owner: str, definition: Any) -> None:
         if definition.registry_name is not None and not self._models.contains(
             definition.registry_name
@@ -148,9 +147,7 @@ class AgentDefinitionValidator:
         definitions: list[NamedComponentDefinition],
     ) -> None:
         missing = [
-            item.name
-            for item in definitions
-            if not self._middleware_registry.contains(item.name)
+            item.name for item in definitions if not self._middleware_registry.contains(item.name)
         ]
         if missing:
             raise RuntimeError(
@@ -182,17 +179,13 @@ class AgentDefinitionValidator:
         registry: Any,
     ) -> None:
         if not registry.contains(value):
-            raise RuntimeError(
-                f"Agent {owner!r} references unavailable {component_type} {value!r}"
-            )
+            raise RuntimeError(f"Agent {owner!r} references unavailable {component_type} {value!r}")
 
     def _validate_backend(self, definition: BackendDefinition) -> None:
         if definition.kind == BackendKind.REGISTRY and not self._backends.contains(
             definition.registry_name
         ):
-            raise RuntimeError(
-                f"Unavailable registered backend: {definition.registry_name!r}"
-            )
+            raise RuntimeError(f"Unavailable registered backend: {definition.registry_name!r}")
         if definition.kind == BackendKind.COMPOSITE:
             if definition.default is not None:
                 self._validate_backend(definition.default)
@@ -209,8 +202,7 @@ class AgentDefinitionValidator:
             path = self._safe_asset_path(value.lstrip("/"), owner)
             if not path.exists():
                 raise RuntimeError(
-                    f"Agent component {owner!r} {resource_type} path does not exist: "
-                    f"{path}"
+                    f"Agent component {owner!r} {resource_type} path does not exist: {path}"
                 )
 
     def _safe_asset_path(self, value: str, owner: str) -> Path:

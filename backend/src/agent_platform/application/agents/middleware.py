@@ -149,5 +149,7 @@ def create_human_in_the_loop_middleware(config: dict[str, Any]) -> Any:
         raise ValueError("human_in_the_loop interrupt_on must be an object")
     return HumanInTheLoopMiddleware(
         interrupt_on=interrupt_on,
-        description_prefix=str(config.get("description_prefix", "Tool execution requires approval")),
+        description_prefix=str(
+            config.get("description_prefix", "Tool execution requires approval")
+        ),
     )

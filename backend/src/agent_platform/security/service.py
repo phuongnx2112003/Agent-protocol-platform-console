@@ -254,8 +254,7 @@ class IdentityService:
                     id=new_session_id,
                     user_id=user.id,
                     refresh_token_hash=self._token_hash(new_refresh),
-                    expires_at=datetime.now(UTC)
-                    + timedelta(seconds=self._tokens.refresh_seconds),
+                    expires_at=datetime.now(UTC) + timedelta(seconds=self._tokens.refresh_seconds),
                     revoked_at=None,
                     created_at=datetime.now(UTC),
                     ip_address=ip_address,
@@ -335,9 +334,7 @@ class IdentityService:
     async def list_users(self) -> list[UserResponse]:
         async with self._sessions() as session:
             users = (await session.scalars(select(UserRecord).order_by(UserRecord.username))).all()
-            roles = {
-                item.slug: item for item in (await session.scalars(select(RoleRecord))).all()
-            }
+            roles = {item.slug: item for item in (await session.scalars(select(RoleRecord))).all()}
         return [self._user_response(item, roles[item.role]) for item in users]
 
     async def create_user(
@@ -366,11 +363,7 @@ class IdentityService:
                 existing = await session.scalar(
                     select(UserRecord).where(
                         (UserRecord.username == request.username)
-                        | (
-                            UserRecord.email == str(request.email)
-                            if request.email
-                            else False
-                        )
+                        | (UserRecord.email == str(request.email) if request.email else False)
                     )
                 )
                 if existing is not None:
@@ -463,17 +456,23 @@ class IdentityService:
 
     async def list_roles(self) -> list[RoleResponse]:
         async with self._sessions() as session:
-            roles = list((await session.scalars(
-                select(RoleRecord).order_by(RoleRecord.is_system.desc(), RoleRecord.name)
-            )).all())
-            counts = dict((await session.execute(
-                select(UserRecord.role, func.count(UserRecord.id)).group_by(UserRecord.role)
-            )).all())
+            roles = list(
+                (
+                    await session.scalars(
+                        select(RoleRecord).order_by(RoleRecord.is_system.desc(), RoleRecord.name)
+                    )
+                ).all()
+            )
+            counts = dict(
+                (
+                    await session.execute(
+                        select(UserRecord.role, func.count(UserRecord.id)).group_by(UserRecord.role)
+                    )
+                ).all()
+            )
         return [self._role_response(role, counts.get(role.slug, 0)) for role in roles]
 
-    async def create_role(
-        self, request: CreateRoleRequest, *, actor: AuditActor
-    ) -> RoleResponse:
+    async def create_role(self, request: CreateRoleRequest, *, actor: AuditActor) -> RoleResponse:
         now = datetime.now(UTC)
         record = RoleRecord(
             slug=request.slug,
@@ -496,8 +495,11 @@ class IdentityService:
             await session.commit()
         response = self._role_response(record, 0)
         await self._audit.record(
-            actor=actor, action="role.create", resource_type="role",
-            resource_id=record.slug, outcome="success",
+            actor=actor,
+            action="role.create",
+            resource_type="role",
+            resource_id=record.slug,
+            outcome="success",
             after=response.model_dump(mode="json"),
         )
         return response
@@ -515,7 +517,8 @@ class IdentityService:
                 record,
                 await session.scalar(
                     select(func.count()).select_from(UserRecord).where(UserRecord.role == slug)
-                ) or 0,
+                )
+                or 0,
             ).model_dump(mode="json")
             duplicate = await session.scalar(
                 select(RoleRecord).where(RoleRecord.name == request.name, RoleRecord.slug != slug)
@@ -527,13 +530,20 @@ class IdentityService:
             record.permissions = sorted({item.value for item in request.permissions})
             record.updated_at = datetime.now(UTC)
             await session.commit()
-            user_count = await session.scalar(
-                select(func.count()).select_from(UserRecord).where(UserRecord.role == slug)
-            ) or 0
+            user_count = (
+                await session.scalar(
+                    select(func.count()).select_from(UserRecord).where(UserRecord.role == slug)
+                )
+                or 0
+            )
         response = self._role_response(record, user_count)
         await self._audit.record(
-            actor=actor, action="role.update", resource_type="role",
-            resource_id=slug, outcome="success", before=before,
+            actor=actor,
+            action="role.update",
+            resource_type="role",
+            resource_id=slug,
+            outcome="success",
+            before=before,
             after=response.model_dump(mode="json"),
         )
         return response
@@ -545,17 +555,24 @@ class IdentityService:
                 raise ResourceNotFoundError("Role does not exist")
             if record.is_system:
                 raise ResourceConflictError("System roles cannot be deleted")
-            user_count = await session.scalar(
-                select(func.count()).select_from(UserRecord).where(UserRecord.role == slug)
-            ) or 0
+            user_count = (
+                await session.scalar(
+                    select(func.count()).select_from(UserRecord).where(UserRecord.role == slug)
+                )
+                or 0
+            )
             if user_count:
                 raise ResourceConflictError("Role is still assigned to users")
             before = self._role_response(record, 0).model_dump(mode="json")
             await session.execute(delete(RoleRecord).where(RoleRecord.slug == slug))
             await session.commit()
         await self._audit.record(
-            actor=actor, action="role.delete", resource_type="role",
-            resource_id=slug, outcome="success", before=before,
+            actor=actor,
+            action="role.delete",
+            resource_type="role",
+            resource_id=slug,
+            outcome="success",
+            before=before,
         )
 
     @classmethod

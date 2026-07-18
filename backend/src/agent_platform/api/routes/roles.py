@@ -74,6 +74,4 @@ async def delete_role(
     container: Container,
     principal: Annotated[Principal, Depends(require_permission(Permission.ROLES_WRITE))],
 ) -> None:
-    await container.identity_service.delete_role(
-        slug, actor=audit_actor(request, principal)
-    )
+    await container.identity_service.delete_role(slug, actor=audit_actor(request, principal))
