@@ -21,11 +21,12 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   return <span className={clsx('badge', `badge-${tone}`)}>{children}</span>
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+export function Field({ label, hint, error, children, className }: { label: string; hint?: string; error?: string; children: ReactNode; className?: string }) {
   return (
     <label className={clsx('field', className)}>
       <span className="field-label">{label}</span>
       {children}
+      {error ? <span className="field-error" role="alert">{error}</span> : null}
       {hint ? <span className="field-hint">{hint}</span> : null}
     </label>
   )

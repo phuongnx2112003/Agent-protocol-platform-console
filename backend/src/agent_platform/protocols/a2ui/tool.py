@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.types import interrupt
 
 from agent_platform.protocols.a2ui.models import A2UIMessage
 from agent_platform.protocols.a2ui.service import A2UIService
@@ -93,6 +94,10 @@ def create_emit_a2ui_tool(service: A2UIService):
         stored in the surface data model and submitted with Button actions.
         Put properties directly on each component and make `children` an array of
         component IDs. A nested `props.children` tree is accepted and normalized.
+        When clarification is required, render choices instead of asking a plain-text
+        question: use Select for one choice, Checkbox components for multiple choices,
+        Input/Textarea for free text, and a Button action such as `submit_clarification`.
+        The submitted dataModel is routed back to the agent as the user's next turn.
         Never use `operation: render`, lowercase component names, or top-level
         `component`/`props`. Never emit JavaScript, HTML, credentials, or code.
         """
@@ -134,3 +139,64 @@ def create_emit_a2ui_tool(service: A2UIService):
         return f"Published {len(event_ids)} A2UI message(s).{suffix}"
 
     return emit_a2ui
+
+
+def create_request_user_input_tool(service: A2UIService):
+    @tool
+    async def request_user_input(messages_json: str, config: RunnableConfig) -> str:
+        """Render an A2UI form and pause this agent until the user submits it.
+
+        Use this when a required decision is genuinely missing. The JSON uses the
+        same A2UI v0.9.1 operations as ``emit_a2ui`` and must include a Button
+        action (for example ``submit_clarification``). The tool creates the UI,
+        checkpoints the graph with a real LangGraph interrupt, and returns the
+        submitted data model when the user resumes the run.
+        """
+        try:
+            raw = json.loads(messages_json)
+        except json.JSONDecodeError as exc:
+            return f"A2UI clarification rejected: invalid JSON ({exc.msg})"
+        if not isinstance(raw, list):
+            return "A2UI clarification rejected: the root value must be a JSON array"
+
+        normalized_legacy = False
+        try:
+            messages = [A2UIMessage.model_validate(item) for item in raw]
+        except Exception:
+            normalized = _normalize_legacy_messages(raw)
+            if normalized is None:
+                return "A2UI clarification rejected: invalid v0.9.1 operations"
+            messages = [A2UIMessage.model_validate(item) for item in normalized]
+            normalized_legacy = True
+
+        metadata: dict[str, Any] = dict(config.get("metadata", {}))
+        thread_id = metadata.get("external_thread_id")
+        run_id = metadata.get("run_id")
+        if not thread_id:
+            return "A2UI clarification rejected: external_thread_id is missing"
+
+        # On resume LangGraph re-executes the interrupted node from its start.
+        # The createSurface operation is therefore allowed to already exist;
+        # update operations are still published so the renderer remains current.
+        for message in messages:
+            try:
+                await service.publish(
+                    thread_id=str(thread_id),
+                    run_id=str(run_id) if run_id else None,
+                    messages=[message],
+                )
+            except ValueError as exc:
+                if message.createSurface is None or "already exists" not in str(exc):
+                    return f"A2UI clarification rejected: {exc}"
+
+        resumed = interrupt(
+            {
+                "kind": "a2ui_user_input",
+                "thread_id": str(thread_id),
+                "run_id": str(run_id) if run_id else None,
+            }
+        )
+        suffix = " Legacy render payload was normalized." if normalized_legacy else ""
+        return f"Received user input: {json.dumps(resumed, ensure_ascii=False)}.{suffix}"
+
+    return request_user_input

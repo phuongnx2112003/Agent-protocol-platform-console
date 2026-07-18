@@ -14,6 +14,7 @@ from deepagents.backends.utils import create_file_data
 from langchain_core.messages import HumanMessage
 from langgraph.errors import GraphDrained
 from langgraph.runtime import RunControl
+from langgraph.types import Command
 
 from agent_platform.application.agents.definitions import AgentDefinition
 from agent_platform.application.agents.provider import AgentProvider
@@ -35,6 +36,7 @@ from agent_platform.observability.metrics import (
     AGENT_RUNS,
 )
 from agent_platform.runtime.streaming import normalize_stream_item
+from agent_platform.runtime.json_utils import json_safe
 
 logger = logging.getLogger(__name__)
 RunnableConfig = dict[str, Any]
@@ -195,6 +197,9 @@ class WorkerRuntime:
                     current_run_id = str(uuid4())
                     continue
 
+                if outcome == "interrupted":
+                    return
+
                 if outcome == "completed":
                     pending = await self._dequeue_or_mark_idle(
                         thread_id=execution.thread_id, run_id=current_run_id
@@ -245,9 +250,14 @@ class WorkerRuntime:
         turn: PendingTurn,
         start_config: RunnableConfig,
     ) -> str:
-        input_state = {
-            "messages": [HumanMessage(content=turn.content, id=turn.message_id)]
-        }
+        resume_value = (turn.context or {}).get("__a2ui_resume__")
+        input_state: Any
+        if resume_value is not None:
+            input_state = Command(resume=resume_value)
+        else:
+            input_state = {
+                "messages": [HumanMessage(content=turn.content, id=turn.message_id)]
+            }
         run_config = self._with_run_metadata(
             start_config,
             external_thread_id=execution.thread_id,
@@ -268,6 +278,23 @@ class WorkerRuntime:
                 control=execution.control,
                 context=turn.context or None,
             ):
+                if isinstance(item, dict):
+                    stream_data = item.get("data")
+                    if isinstance(stream_data, dict) and "__interrupt__" in stream_data:
+                        interrupt_value = stream_data["__interrupt__"]
+                        outcome = "interrupted"
+                        await self._repository.update_active_status(
+                            thread_id=execution.thread_id,
+                            run_id=run_id,
+                            status="interrupted",
+                        )
+                        await self._publish(
+                            execution.thread_id,
+                            run_id,
+                            "user_input_requested",
+                            {"interrupt": json_safe(interrupt_value)},
+                        )
+                        return outcome
                 for event_type, payload in normalize_stream_item(item):
                     await self._publish(
                         execution.thread_id, run_id, event_type, payload

@@ -81,6 +81,15 @@ class RedisRunRepository:
     async def clear_pending_turns(self, thread_id: str) -> None:
         await self._redis.delete(pending_turns_key(thread_id))
 
+    async def delete_thread(self, thread_id: str) -> None:
+        """Remove Redis-side state for a conversation thread."""
+        await self._redis.delete(
+            active_run_key(thread_id),
+            pending_turns_key(thread_id),
+            thread_agent_binding_key(thread_id),
+            thread_start_lock_key(thread_id),
+        )
+
     async def send_command(self, owner_id: str, command: SteeringCommand) -> str:
         value = await self._redis.xadd(
             worker_commands_key(owner_id),

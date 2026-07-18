@@ -163,6 +163,17 @@ class ConversationCoordinator:
             client_message_id=request.client_message_id,
             context=dict(request.context),
         )
+        await self._event_store.publish(
+            AgentEvent(
+                thread_id=thread_id,
+                run_id=active.run_id,
+                event_type="user_message",
+                payload={
+                    "content": request.content,
+                    "client_message_id": request.client_message_id,
+                },
+            )
+        )
         await self._repository.send_command(active.owner_id, command)
         await self._event_store.publish(
             AgentEvent(
@@ -259,7 +270,29 @@ class ConversationCoordinator:
                     request,
                 )
                 await self._repository.enqueue_turn(thread_id, turn)
+                await self._event_store.publish(
+                    AgentEvent(
+                        thread_id=thread_id,
+                        run_id=active.run_id,
+                        event_type="user_message",
+                        payload={
+                            "content": request.content,
+                            "client_message_id": request.client_message_id,
+                        },
+                    )
+                )
                 return active.run_id
+            await self._event_store.publish(
+                AgentEvent(
+                    thread_id=thread_id,
+                    run_id=None,
+                    event_type="user_message",
+                    payload={
+                        "content": request.content,
+                        "client_message_id": request.client_message_id,
+                    },
+                )
+            )
             return await self._worker.start_thread(thread_id=thread_id, turn=turn)
 
     async def _get_live_active(self, thread_id: str):

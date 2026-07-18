@@ -1,0 +1,24 @@
+{
+  "agent_id": "default",
+  "version": 1,
+  "name": "Integration Default Agent",
+  "description": "Deterministic agent definition used by the Docker integration suite.",
+  "system_prompt": "You are a deterministic integration-test agent.",
+  "model": {
+    "adapter": "openai_compatible",
+    "model_name": "integration-model",
+    "base_url": "http://fake-llm:8080/v1",
+    "api_key_secret": "INTEGRATION_LLM_API_KEY",
+    "api_path": "/chat/completions",
+    "timeout_seconds": 30,
+    "max_retries": 0,
+    "temperature": 0,
+    "extra": {}
+  },
+  "tool_names": ["emit_a2ui"],
+  "backend": {"kind": "state"},
+  "checkpointer_name": "postgres",
+  "store_name": "postgres",
+  "cache_name": "memory",
+  "enabled": true
+}

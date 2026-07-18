@@ -92,6 +92,22 @@ async def submit_a2ui_action(
         },
         ensure_ascii=False,
     )
+    # A request_user_input tool leaves a durable marker as the latest event.
+    # In that case this action resumes the LangGraph checkpoint instead of
+    # starting a second independent user turn.
+    resume_context: dict[str, object] = {}
+    history = await container.event_store.history(thread_id)
+    latest_event = history[-1][1] if history else None
+    if (
+        latest_event is not None
+        and latest_event.event_type == "user_input_requested"
+        and (payload.target_run_id is None or latest_event.run_id == payload.target_run_id)
+    ):
+        resume_context = {
+            "__a2ui_resume__": payload.data_model,
+            "__a2ui_surface_id__": action.surfaceId,
+            "__a2ui_action_name__": action.name,
+        }
     result = await container.coordinator.submit(
         thread_id=thread_id,
         request=MessageRequest(
@@ -100,6 +116,7 @@ async def submit_a2ui_action(
             agent_id=payload.agent_id,
             agent_version=payload.agent_version,
             target_run_id=payload.target_run_id,
+            context=resume_context,
         ),
     )
     await container.event_store.publish(

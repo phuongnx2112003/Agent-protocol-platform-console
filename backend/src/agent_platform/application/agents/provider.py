@@ -107,8 +107,11 @@ class DynamicAgentFactory:
             self._subagents.resolve(name)
             for name in definition.registered_subagent_names
         ]
+        tool_names = list(definition.tool_names)
+        if "emit_a2ui" in tool_names and "request_user_input" not in tool_names:
+            tool_names.append("request_user_input")
         tools = [
-            *self._tool_registry.resolve_many(definition.tool_names),
+            *self._tool_registry.resolve_many(tool_names),
             *main_mcp.tools,
         ]
         self._validate_unique_tools(tools, owner=definition.agent_id)
@@ -128,10 +131,23 @@ class DynamicAgentFactory:
         store = self._stores.resolve(definition.store_name)
         cache = self._caches.resolve(definition.cache_name)
 
+        system_prompt = definition.system_prompt
+        if "emit_a2ui" in definition.tool_names:
+            system_prompt = (
+                f"{system_prompt}\n\nUI execution rule: When the user asks for a UI, form, or interactive component, "
+                "use reasonable defaults and call emit_a2ui in the current turn before answering. "
+                "Do not ask about optional framework or styling choices unless UI generation is impossible. "
+                "Only ask a clarifying question when a required fact is genuinely missing. "
+                "When you are uncertain about a required choice, do not ask a plain-text question: "
+                "call request_user_input with an A2UI clarification form using Select (radio-style choices), "
+                "Checkbox, or Input plus a Button action. This tool pauses the graph until submission; "
+                "treat its returned data model as the user's answer and continue in the same run."
+            )
+
         graph = create_deep_agent(
             name=definition.graph_name or definition.agent_id,
             model=model,
-            system_prompt=definition.system_prompt,
+            system_prompt=system_prompt,
             tools=tools,
             middleware=middleware,
             subagents=[*inline_subagents, *registered_subagents] or None,
@@ -161,8 +177,11 @@ class DynamicAgentFactory:
         resources: list[Any] = []
         for definition in definitions:
             mcp = await self._mcp_tool_provider.resolve(definition.mcp)
+            tool_names = list(definition.tool_names)
+            if "emit_a2ui" in tool_names and "request_user_input" not in tool_names:
+                tool_names.append("request_user_input")
             tools = [
-                *self._tool_registry.resolve_many(definition.tool_names),
+                *self._tool_registry.resolve_many(tool_names),
                 *mcp.tools,
             ]
             self._validate_unique_tools(tools, owner=f"subagent:{definition.name}")

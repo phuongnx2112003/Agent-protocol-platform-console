@@ -64,6 +64,13 @@ class A2UIService:
             )
         return str(catalog_id)
 
+    async def delete_thread(self, thread_id: str) -> None:
+        """Remove renderer surface state belonging to a deleted thread."""
+        pattern = f"agent:a2ui:thread:{thread_id}:surface:*:catalog"
+        keys = [key async for key in self._redis.scan_iter(match=pattern)]
+        if keys:
+            await self._redis.delete(*keys)
+
     async def _validate_and_apply_surface_state(
         self,
         *,

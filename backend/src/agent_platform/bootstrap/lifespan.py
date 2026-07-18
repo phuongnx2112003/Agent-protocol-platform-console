@@ -31,6 +31,10 @@ from agent_platform.application.agents.mcp import MCPServerRegistry, MCPToolProv
 from agent_platform.application.agents.middleware import (
     MiddlewareRegistry,
     create_model_call_limit_middleware,
+    create_model_retry_middleware,
+    create_human_in_the_loop_middleware,
+    create_pii_middleware,
+    create_todo_list_middleware,
     create_tool_audit_middleware,
     create_tool_call_limit_middleware,
     create_tool_retry_middleware,
@@ -62,7 +66,10 @@ from agent_platform.protocols.a2a.remotes import A2ARemoteRegistry
 from agent_platform.protocols.a2a.tool import create_delegate_to_a2a_tool
 from agent_platform.protocols.a2ui.catalog import A2UICatalogRegistry
 from agent_platform.protocols.a2ui.service import A2UIService
-from agent_platform.protocols.a2ui.tool import create_emit_a2ui_tool
+from agent_platform.protocols.a2ui.tool import (
+    create_emit_a2ui_tool,
+    create_request_user_input_tool,
+)
 from agent_platform.runtime.worker import WorkerRuntime
 from agent_platform.security.audit import AuditService
 from agent_platform.security.database import SecurityDatabase
@@ -218,6 +225,9 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         tool_registry = ToolRegistry()
         if settings.a2ui_enabled:
             tool_registry.register("emit_a2ui", create_emit_a2ui_tool(a2ui_service))
+            tool_registry.register(
+                "request_user_input", create_request_user_input_tool(a2ui_service)
+            )
         if settings.a2a_enabled:
             tool_registry.register(
                 "delegate_to_remote_agent",
@@ -240,6 +250,10 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         middleware_registry.register(
             "tool_call_limit", create_tool_call_limit_middleware
         )
+        middleware_registry.register("model_retry", create_model_retry_middleware)
+        middleware_registry.register("todo_list", create_todo_list_middleware)
+        middleware_registry.register("pii", create_pii_middleware)
+        middleware_registry.register("human_in_the_loop", create_human_in_the_loop_middleware)
 
         mcp_registry = MCPServerRegistry(settings.mcp_servers_file)
         await mcp_registry.load()

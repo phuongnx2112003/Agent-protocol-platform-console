@@ -311,6 +311,18 @@ export interface AgentEvent {
   created_at: string
 }
 
+export interface TokenUsage {
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+}
+
+export interface ThreadSummary {
+  thread_id: string
+  latest_event_id: string
+  updated_at: string
+}
+
 export interface A2UIComponent {
   id: string
   component: 'Column' | 'Row' | 'Card' | 'Text' | 'Input' | 'Button' | 'Progress' | string

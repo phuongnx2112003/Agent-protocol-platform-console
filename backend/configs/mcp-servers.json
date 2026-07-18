@@ -1,27 +1,39 @@
 {
   "servers": [
     {
+      "name": "internal-tools",
+      "transport": "http",
+      "enabled": false,
+      "url": "http://host.docker.internal:9000/mcp",
+      "command": null,
+      "args": [],
+      "cwd": null,
+      "env": {},
+      "env_from_secrets": {},
+      "headers": {},
+      "headers_from_secrets": {
+        "Authorization": {
+          "secret_name": "INTERNAL_MCP_TOKEN",
+          "prefix": "Bearer "
+        }
+      }
+    },
+    {
       "name": "local-filesystem",
       "transport": "stdio",
+      "enabled": true,
+      "url": null,
       "command": "npx",
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
         "/workspace"
       ],
-      "enabled": false
-    },
-    {
-      "name": "internal-tools",
-      "transport": "http",
-      "url": "http://host.docker.internal:9000/mcp",
-      "headers_from_secrets": {
-        "Authorization": {
-          "secret_name": "INTERNAL_MCP_TOKEN",
-          "prefix": "Bearer "
-        }
-      },
-      "enabled": false
+      "cwd": null,
+      "env": {},
+      "env_from_secrets": {},
+      "headers": {},
+      "headers_from_secrets": {}
     }
   ]
 }

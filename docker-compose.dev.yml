@@ -1,0 +1,67 @@
+services:
+  api-dev:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    command:
+      - uvicorn
+      - agent_platform.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+    env_file:
+      - ./backend/.env
+    environment:
+      PYTHONPATH: /app/src
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_URL: postgresql://agent:agent@postgres:5432/agent
+      PUBLIC_BASE_URL: http://localhost:8000
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:5173"]'
+      PYTHON_TOOL_RUNNER_SOCKET: /var/run/agent-tools/runner.sock
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      tool-runner:
+        condition: service_started
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/configs:/app/configs
+      - ./backend/resources:/app/resources:ro
+      # Make the default local-filesystem MCP root available inside the API.
+      - ./:/workspace
+      - tool_runner_socket:/var/run/agent-tools
+
+  frontend-dev:
+    image: node:24-bookworm-slim
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >-
+        if [ ! -x node_modules/.bin/vite ]; then npm ci; fi &&
+        npm run dev -- --host 0.0.0.0
+    environment:
+      VITE_API_BASE_URL: ""
+      VITE_PROXY_TARGET: http://api-dev:8000
+    ports:
+      - "3000:5173"
+      - "5173:5173"
+    depends_on:
+      - api-dev
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+
+volumes:
+  frontend_node_modules:

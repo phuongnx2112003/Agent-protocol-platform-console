@@ -1,6 +1,7 @@
 import { useAuthStore } from '@/store/auth'
 import type {
   AdminOverview,
+  AgentEvent,
   AgentDefinition,
   AuditLog,
   Capabilities,
@@ -17,6 +18,7 @@ import type {
   RBACPermission,
   RemoteA2AAgent,
   TokenResponse,
+  ThreadSummary,
 } from '@/types'
 
 const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '')
@@ -81,7 +83,7 @@ async function request<T>(
   retried = false,
 ): Promise<T> {
   const headers = new Headers(options.headers)
-  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (authenticated) {
     const token = useAuthStore.getState().accessToken
     if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -175,6 +177,10 @@ export const api = {
       '/api/v1/admin/mcp-servers',
       { method: 'PUT', body: JSON.stringify({ servers }) },
     ),
+  resolveMcpTools: (definition: { server_names: string[]; tool_name_prefix: boolean }) =>
+    request<{ tools: string[] }>('/api/v1/admin/mcp-tools/resolve', {
+      method: 'POST', body: JSON.stringify(definition),
+    }),
   llmProviders: () => request<{ providers: LLMProvider[] }>('/api/v1/admin/llm/providers'),
   createLlmProvider: (payload: LLMProviderWrite) => request<LLMProvider>(
     '/api/v1/admin/llm/providers',
@@ -227,6 +233,17 @@ export const api = {
       { method: 'PUT', body: JSON.stringify({ agents }) },
     ),
   assets: () => request<{ skills: string[]; memory: string[] }>('/api/v1/admin/assets'),
+  uploadSkill: (name: string, file: File) => {
+    const body = new FormData()
+    body.append('name', name)
+    body.append('file', file, file.name)
+    return request<{ path: string; name: string }>('/api/v1/admin/assets/skills', { method: 'POST', body })
+  },
+  uploadMemory: (file: File) => {
+    const body = new FormData()
+    body.append('file', file, file.name)
+    return request<{ path: string; name: string }>('/api/v1/admin/assets/memory', { method: 'POST', body })
+  },
   reload: () => request<Record<string, unknown>>('/api/v1/admin/reload', { method: 'POST' }),
   users: () => request<PlatformUser[]>('/api/v1/admin/users'),
   roles: () => request<PlatformRoleDefinition[]>('/api/v1/admin/roles'),
@@ -276,6 +293,14 @@ export const api = {
   ),
   threadStatus: (threadId: string) => request<Record<string, any>>(
     `/api/v1/threads/${encodeURIComponent(threadId)}/status`,
+  ),
+  threads: () => request<ThreadSummary[]>('/api/v1/threads'),
+  deleteThread: (threadId: string) => request<void>(
+    `/api/v1/threads/${encodeURIComponent(threadId)}`,
+    { method: 'DELETE' },
+  ),
+  threadHistory: (threadId: string) => request<AgentEvent[]>(
+    `/api/v1/threads/${encodeURIComponent(threadId)}/history`,
   ),
   a2uiAction: (threadId: string, body: Record<string, unknown>) =>
     request<Record<string, unknown>>(

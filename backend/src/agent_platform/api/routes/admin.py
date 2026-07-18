@@ -3,14 +3,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+import re
+import zipfile
+from io import BytesIO
 
 from agent_platform.application.agents.admin import (
     A2ARemotesUpdate,
     MCPServersUpdate,
     SaveAgentRequest,
 )
-from agent_platform.application.agents.definitions import AgentDefinition
+from agent_platform.application.agents.definitions import AgentDefinition, MCPDefinition
+from agent_platform.application.agents.mcp import MCPToolProvider
 from agent_platform.application.agents.model_catalog import ModelWrite, ProviderWrite
 from agent_platform.application.agents.tool_catalog import ManagedToolWrite, ToolTestRequest
 from agent_platform.bootstrap.container import ApplicationContainer
@@ -24,6 +28,33 @@ from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Administration"])
 Container = Annotated[ApplicationContainer, Depends(get_container)]
+
+
+class MCPToolsResolveRequest(MCPDefinition):
+    """MCP selection used by the editor to discover tools before saving an agent."""
+
+
+@router.post("/mcp-tools/resolve")
+async def resolve_mcp_tools(
+    payload: MCPToolsResolveRequest,
+    container: Container,
+    _: Annotated[Principal, Depends(require_permission(Permission.AGENTS_WRITE))],
+) -> dict[str, Any]:
+    try:
+        resolved = await MCPToolProvider(container.mcp_registry).resolve(
+            payload.model_copy(update={"tool_allowlist": [], "tool_denylist": []})
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"MCP process command is not available in the API container: {exc.filename}",
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unable to start MCP server: {exc}",
+        ) from exc
+    return {"tools": sorted({getattr(tool, "name", "") for tool in resolved.tools if getattr(tool, "name", "")})}
 
 
 @router.get("/overview")
@@ -416,6 +447,71 @@ async def list_agent_assets(
         "skills": _list_relative_files(root, root / "resources" / "skills", "SKILL.md"),
         "memory": _list_relative_files(root, root / "resources" / "memory", "*.md"),
     }
+
+
+@router.post("/assets/skills")
+async def upload_skill(
+    name: str = Form(...),
+    file: UploadFile = File(...),
+    container: Container = None,
+    _: Annotated[Principal, Depends(require_permission(Permission.AGENTS_WRITE))] = None,
+) -> dict[str, str]:
+    """Upload a SKILL.md into the allowlisted agent skill assets."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise HTTPException(status_code=422, detail="Skill name must use lowercase letters, numbers, _ or -")
+    filename = Path(file.filename or "").name
+    if filename.lower().endswith(".zip"):
+        content = await file.read()
+        if len(content) > 10_485_760:
+            raise HTTPException(status_code=413, detail="Skill package must be 10 MiB or smaller")
+        try:
+            archive = zipfile.ZipFile(BytesIO(content))
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(status_code=422, detail="Invalid skill ZIP package") from exc
+        members = [item for item in archive.infolist() if not item.is_dir()]
+        if not any(Path(item.filename).name == "SKILL.md" for item in members):
+            raise HTTPException(status_code=422, detail="Skill package must contain SKILL.md")
+    elif filename != "SKILL.md":
+        raise HTTPException(status_code=422, detail="Upload SKILL.md or a ZIP skill package")
+    else:
+        content = await file.read()
+        if len(content) > 1_048_576:
+            raise HTTPException(status_code=413, detail="Skill file must be 1 MiB or smaller")
+    root = (container.settings.agent_assets_root / "resources" / "skills" / name).resolve()
+    assets_root = (container.settings.agent_assets_root / "resources" / "skills").resolve()
+    root.relative_to(assets_root)
+    root.mkdir(parents=True, exist_ok=True)
+    if filename.lower().endswith(".zip"):
+        for member in archive.infolist():
+            target = (root / member.filename).resolve()
+            target.relative_to(root)
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(member))
+    else:
+        (root / "SKILL.md").write_bytes(content)
+    return {"path": f"/resources/skills/{name}/SKILL.md", "name": name}
+
+
+@router.post("/assets/memory")
+async def upload_memory(
+    file: UploadFile = File(...),
+    container: Container = None,
+    _: Annotated[Principal, Depends(require_permission(Permission.AGENTS_WRITE))] = None,
+) -> dict[str, str]:
+    """Upload a static memory markdown file."""
+    filename = Path(file.filename or "").name
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,127}\.md", filename.lower()):
+        raise HTTPException(status_code=422, detail="Memory file must use a safe .md filename")
+    content = await file.read()
+    if len(content) > 2_097_152:
+        raise HTTPException(status_code=413, detail="Memory file must be 2 MiB or smaller")
+    root = (container.settings.agent_assets_root / "resources" / "memory").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / filename).write_bytes(content)
+    return {"path": f"/resources/memory/{filename}", "name": filename}
 
 
 @router.post("/reload")

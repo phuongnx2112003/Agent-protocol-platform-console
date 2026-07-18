@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { A2UIComponent, A2UISurface } from '@/types'
 import { Badge, Button, Card, Field, Input as UiInput, Select, Textarea } from '@/components/ui'
 import { getJsonPath } from '@/lib/a2ui'
@@ -7,6 +7,7 @@ type RendererContext = {
   surface: A2UISurface
   onAction: (component: A2UIComponent, action: Record<string, unknown>) => void
   onDataChange: (path: string, value: unknown) => void
+  errors: Record<string, string>
   render: (id: string, ancestors?: Set<string>) => ReactNode
 }
 
@@ -15,6 +16,7 @@ export function A2UIRenderer({ surface, onAction, onDataChange }: {
   onAction: (component: A2UIComponent, action: Record<string, unknown>) => void
   onDataChange: (path: string, value: unknown) => void
 }) {
+  const [errors, setErrors] = useState<Record<string, string>>({})
   const childIds = new Set(Object.values(surface.components).flatMap((component) =>
     Array.isArray(component.children) ? component.children : []))
   const roots = Object.keys(surface.components).filter((id) => !childIds.has(id))
@@ -26,8 +28,21 @@ export function A2UIRenderer({ surface, onAction, onDataChange }: {
     const nextAncestors = new Set(ancestors).add(id)
     return renderRegistered(component, {
       surface,
-      onAction,
-      onDataChange,
+      onAction: (actionComponent, action) => {
+        const nextErrors = action.validate === false ? {} : validateSurface(surface)
+        setErrors(nextErrors)
+        if (Object.keys(nextErrors).length === 0) onAction(actionComponent, action)
+      },
+      onDataChange: (path, value) => {
+        setErrors((current) => {
+          if (!current[path]) return current
+          const next = { ...current }
+          delete next[path]
+          return next
+        })
+        onDataChange(path, value)
+      },
+      errors,
       render: (childId) => render(childId, nextAncestors),
     })
   }
@@ -111,28 +126,28 @@ function renderRegistered(component: A2UIComponent, context: RendererContext): R
   }
 }
 
-function InputComponent({ component, surface, onDataChange }: RendererContext & { component: A2UIComponent }) {
+function InputComponent({ component, surface, onDataChange, errors }: RendererContext & { component: A2UIComponent }) {
   const path = String(component.path ?? `/${component.id}`)
   const inputType = ['text', 'number', 'email', 'tel', 'date', 'password', 'url'].includes(String(component.inputType)) ? String(component.inputType) : 'text'
   const value = getJsonPath(surface.dataModel, path)
-  return <Field label={String(component.label ?? component.id)} hint={component.hint ? String(component.hint) : undefined}>
+  return <Field label={String(component.label ?? component.id)} hint={component.hint ? String(component.hint) : undefined} error={errors[path]}>
     <UiInput type={inputType} required={Boolean(component.required)} minLength={numberValue(component.minLength, undefined)} maxLength={numberValue(component.maxLength, undefined)} value={value == null ? '' : String(value)} placeholder={component.placeholder ? String(component.placeholder) : undefined} onChange={(event) => onDataChange(path, inputType === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />
   </Field>
 }
 
-function TextareaComponent({ component, surface, onDataChange }: RendererContext & { component: A2UIComponent }) {
+function TextareaComponent({ component, surface, onDataChange, errors }: RendererContext & { component: A2UIComponent }) {
   const path = String(component.path ?? `/${component.id}`)
   const value = getJsonPath(surface.dataModel, path)
-  return <Field label={String(component.label ?? component.id)} hint={component.hint ? String(component.hint) : undefined}>
+  return <Field label={String(component.label ?? component.id)} hint={component.hint ? String(component.hint) : undefined} error={errors[path]}>
     <Textarea required={Boolean(component.required)} rows={numberValue(component.rows, 4)} value={value == null ? '' : String(value)} placeholder={component.placeholder ? String(component.placeholder) : undefined} onChange={(event) => onDataChange(path, event.target.value)} />
   </Field>
 }
 
-function SelectComponent({ component, surface, onDataChange }: RendererContext & { component: A2UIComponent }) {
+function SelectComponent({ component, surface, onDataChange, errors }: RendererContext & { component: A2UIComponent }) {
   const path = String(component.path ?? `/${component.id}`)
   const value = getJsonPath(surface.dataModel, path)
   const options = Array.isArray(component.options) ? component.options : []
-  return <Field label={String(component.label ?? component.id)}>
+  return <Field label={String(component.label ?? component.id)} error={errors[path]}>
     <Select value={value == null ? '' : String(value)} onChange={(event) => onDataChange(path, event.target.value)}>
       {component.placeholder ? <option value="">{String(component.placeholder)}</option> : null}
       {options.map((option, index) => {
@@ -143,9 +158,53 @@ function SelectComponent({ component, surface, onDataChange }: RendererContext &
   </Field>
 }
 
-function CheckboxComponent({ component, surface, onDataChange }: RendererContext & { component: A2UIComponent }) {
+function CheckboxComponent({ component, surface, onDataChange, errors }: RendererContext & { component: A2UIComponent }) {
   const path = String(component.path ?? `/${component.id}`)
-  return <label key={component.id} className="a2ui-checkbox"><input type="checkbox" checked={Boolean(getJsonPath(surface.dataModel, path))} onChange={(event) => onDataChange(path, event.target.checked)} /><span>{String(component.label ?? component.text ?? component.id)}</span></label>
+  const current = getJsonPath(surface.dataModel, path)
+  const group = Object.values(surface.components).filter((item) => item.component === 'Checkbox' && String(item.path ?? `/${item.id}`) === path).length > 1 || component.value !== undefined
+  const optionValue = component.value ?? component.optionValue ?? component.id
+  const checked = group ? Array.isArray(current) && current.some((item) => String(item) === String(optionValue)) : Boolean(current)
+  const update = (nextChecked: boolean) => {
+    if (!group) {
+      onDataChange(path, nextChecked)
+      return
+    }
+    const values = Array.isArray(current) ? [...current] : []
+    const index = values.findIndex((item) => String(item) === String(optionValue))
+    if (nextChecked && index < 0) values.push(optionValue)
+    if (!nextChecked && index >= 0) values.splice(index, 1)
+    onDataChange(path, values)
+  }
+  return <label key={component.id} className="a2ui-checkbox"><input type="checkbox" checked={checked} onChange={(event) => update(event.target.checked)} /><span>{String(component.label ?? component.text ?? optionValue)}</span>{errors[path] ? <span className="field-error" role="alert">{errors[path]}</span> : null}</label>
+}
+
+function validateSurface(surface: A2UISurface): Record<string, string> {
+  const errors: Record<string, string> = {}
+  for (const component of Object.values(surface.components)) {
+    if (!['Input', 'Textarea', 'Select', 'Checkbox'].includes(component.component)) continue
+    const path = String(component.path ?? `/${component.id}`)
+    const value = getJsonPath(surface.dataModel, path)
+    const empty = value == null || (typeof value === 'string' && value.trim() === '')
+    if (component.required && (empty || (component.component === 'Checkbox' && (Array.isArray(value) ? value.length === 0 : value !== true)))) {
+      errors[path] = `${String(component.label ?? component.id)} là bắt buộc`
+      continue
+    }
+    if (empty) continue
+    const text = String(value)
+    const minLength = numberValue(component.minLength, undefined)
+    const maxLength = numberValue(component.maxLength, undefined)
+    if (minLength !== undefined && text.length < minLength) errors[path] = `Tối thiểu ${minLength} ký tự`
+    else if (maxLength !== undefined && text.length > maxLength) errors[path] = `Tối đa ${maxLength} ký tự`
+    const min = numberValue(component.min, undefined)
+    const max = numberValue(component.max, undefined)
+    if (!errors[path] && min !== undefined && Number(value) < min) errors[path] = `Giá trị tối thiểu là ${min}`
+    else if (!errors[path] && max !== undefined && Number(value) > max) errors[path] = `Giá trị tối đa là ${max}`
+    if (!errors[path] && component.inputType === 'email' && !/^\S+@\S+\.\S+$/.test(text)) errors[path] = 'Email không hợp lệ'
+    if (!errors[path] && typeof component.pattern === 'string') {
+      try { if (!new RegExp(component.pattern).test(text)) errors[path] = String(component.patternMessage ?? 'Định dạng không hợp lệ') } catch { /* ignore invalid agent pattern */ }
+    }
+  }
+  return errors
 }
 
 function TableComponent({ component, style }: { component: A2UIComponent; style: Record<string, string | number> }) {

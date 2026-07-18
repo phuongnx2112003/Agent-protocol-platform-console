@@ -10,6 +10,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# stdio MCP servers commonly use npx (for example, the filesystem server).
+# Keep the runtime capable of launching those configured MCP processes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs npm \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml requirements.txt ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/pip \
