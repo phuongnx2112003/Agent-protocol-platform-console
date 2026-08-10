@@ -29,9 +29,7 @@ class NamedObjectRegistry:
         if not normalized:
             raise ValueError(f"{self._component_type} name must not be empty")
         if normalized in self._items:
-            raise ValueError(
-                f"{self._component_type} {normalized!r} is already registered"
-            )
+            raise ValueError(f"{self._component_type} {normalized!r} is already registered")
         self._items[normalized] = value
 
     def resolve(self, name: str | None) -> Any | None:
@@ -40,9 +38,7 @@ class NamedObjectRegistry:
         try:
             return self._items[name]
         except KeyError as exc:
-            raise KeyError(
-                f"{self._component_type} {name!r} is not registered"
-            ) from exc
+            raise KeyError(f"{self._component_type} {name!r} is not registered") from exc
 
     def contains(self, name: str | None) -> bool:
         return name is None or name in self._items
@@ -54,6 +50,9 @@ class NamedObjectRegistry:
 class ModelRegistry(NamedObjectRegistry):
     def __init__(self) -> None:
         super().__init__("Model")
+
+    def replace_all(self, values: dict[str, Any]) -> None:
+        self._items = dict(values)
 
 
 class ResponseFormatRegistry(NamedObjectRegistry):

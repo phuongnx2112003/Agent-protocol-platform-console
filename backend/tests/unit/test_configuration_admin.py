@@ -81,7 +81,9 @@ def make_definition(version: int, *, enabled: bool = True) -> AgentDefinition:
     )
 
 
-async def create_service(tmp_path: Path) -> tuple[
+async def create_service(
+    tmp_path: Path,
+) -> tuple[
     ConfigurationAdminService,
     FileAgentDefinitionRepository,
     FakeProvider,

@@ -1,4 +1,21 @@
-export type PlatformRole = 'viewer' | 'editor' | 'admin'
+export type PlatformRole = string
+
+export interface PlatformRoleDefinition {
+  slug: string
+  name: string
+  description: string
+  permissions: string[]
+  is_system: boolean
+  user_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface RBACPermission {
+  value: string
+  group: string
+  action: string
+}
 
 export interface AuthUser {
   id: string
@@ -199,6 +216,85 @@ export interface MCPServerDefinition {
   headers_from_secrets: Record<string, { secret_name: string; prefix: string }>
 }
 
+export type LLMProviderType = 'openai_compatible' | 'anthropic' | 'google_genai' | 'ollama_native'
+
+export interface LLMProvider {
+  id: string
+  slug: string
+  name: string
+  provider_type: LLMProviderType
+  base_url: string | null
+  has_api_key: boolean
+  api_key_hint: string | null
+  headers: Record<string, string>
+  enabled: boolean
+  model_count: number
+  ready_model_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface LLMProviderWrite {
+  slug: string
+  name: string
+  provider_type: LLMProviderType
+  base_url: string | null
+  api_key?: string | null
+  clear_api_key: boolean
+  headers: Record<string, string>
+  enabled: boolean
+}
+
+export interface LLMModel {
+  id: string
+  provider_id: string
+  provider_slug: string
+  provider_name: string
+  provider_type: LLMProviderType
+  registry_name: string
+  display_name: string
+  model_id: string
+  temperature: number | null
+  timeout_seconds: number
+  max_retries: number
+  enable_thinking: boolean
+  extra: Record<string, unknown>
+  enabled: boolean
+  ready: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type LLMModelWrite = Omit<LLMModel, 'id' | 'provider_slug' | 'provider_name' | 'provider_type' | 'ready' | 'created_at' | 'updated_at'>
+
+export interface ManagedTool {
+  id: string
+  name: string
+  display_name: string
+  description: string
+  tool_type: 'http_json' | 'python'
+  code: string | null
+  url: string | null
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  headers: Record<string, string>
+  auth_header: string
+  auth_prefix: string
+  has_api_key: boolean
+  api_key_hint: string | null
+  input_schema: Record<string, unknown>
+  response_mode: 'json' | 'text'
+  timeout_seconds: number
+  allow_private_network: boolean
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type ManagedToolWrite = Omit<ManagedTool, 'id' | 'has_api_key' | 'api_key_hint' | 'created_at' | 'updated_at'> & {
+  api_key?: string | null
+  clear_api_key: boolean
+}
+
 export interface RemoteA2AAgent {
   remote_agent_id: string
   base_url: string
@@ -215,9 +311,21 @@ export interface AgentEvent {
   created_at: string
 }
 
+export interface TokenUsage {
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+}
+
+export interface ThreadSummary {
+  thread_id: string
+  latest_event_id: string
+  updated_at: string
+}
+
 export interface A2UIComponent {
   id: string
-  component: 'Column' | 'Row' | 'Card' | 'Text' | 'Button' | 'Progress' | string
+  component: 'Column' | 'Row' | 'Card' | 'Text' | 'Input' | 'Button' | 'Progress' | string
   children?: string[]
   [key: string]: unknown
 }

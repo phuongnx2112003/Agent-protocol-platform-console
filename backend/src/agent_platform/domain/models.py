@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -23,6 +23,19 @@ class SteeringMode(StrEnum):
     MERGE_CURRENT = "merge_current"
     LATEST_ONLY = "latest_only"
     CANCEL = "cancel"
+
+
+class RunStatus(StrEnum):
+    STARTING = "starting"
+    RUNNING = "running"
+    DRAIN_REQUESTED = "drain_requested"
+    DRAINED = "drained"
+    INTERRUPTED = "interrupted"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    ORPHANED = "orphaned"
+    BLOCKED = "blocked"
 
 
 class AgentRef(BaseModel):
@@ -53,6 +66,25 @@ class MessageResponse(BaseModel):
     command_id: str | None = None
 
 
+class ThreadCreateRequest(BaseModel):
+    agent_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    agent_version: int | None = Field(default=None, ge=1)
+
+
+class ThreadResponse(BaseModel):
+    thread_id: str
+    owner_user_id: str
+    tenant_id: str | None
+    agent: AgentRef
+    status: str
+    created_at: str
+    updated_at: str
+
+
+class QueueActionRequest(BaseModel):
+    action: Literal["retry_failed", "skip_failed", "cancel_pending", "resume_queue"]
+
+
 class CancelResponse(BaseModel):
     thread_id: str
     action: str
@@ -67,7 +99,7 @@ class ActiveRun(BaseModel):
     owner_id: str
     agent_id: str
     agent_version: int
-    status: str
+    status: RunStatus
     started_at: str
 
 
@@ -79,6 +111,12 @@ class PendingTurn(BaseModel):
     agent_version: int
     context: dict[str, Any] = Field(default_factory=dict)
     created_at: str = Field(default_factory=utc_now_iso)
+
+
+class RunDispatchRequest(BaseModel):
+    run_id: str
+    thread_id: str
+    turn: PendingTurn
 
 
 class SteeringCommand(BaseModel):
@@ -93,6 +131,7 @@ class SteeringCommand(BaseModel):
 
 
 class AgentEvent(BaseModel):
+    event_version: int = 1
     thread_id: str
     run_id: str | None
     event_type: str

@@ -36,6 +36,7 @@ async def ready(request: Request) -> dict[str, object]:
             "postgres": "ok",
             "agent_definitions": len(definitions),
         },
+        "worker": container.worker.health(),
         "protocols": {
             "a2a": container.settings.a2a_enabled,
             "ag_ui": container.settings.ag_ui_enabled,

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
+from agent_platform.application.conversation.submission import submit_idempotent
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.domain.models import MessageMode, MessageRequest
 from agent_platform.protocols.a2ui.models import A2UIActionEnvelope
@@ -24,10 +25,22 @@ router = APIRouter(tags=["AG-UI"])
 async def run_ag_ui(
     payload: RunAgentInput,
     request: Request,
-    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+    principal: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> StreamingResponse:
     container: ApplicationContainer = request.app.state.container
     props = _to_dict(payload.forwarded_props)
+    if await container.thread_access.get(payload.thread_id) is None:
+        definition = await container.agent_provider.get(
+            props.get("agentId") or container.settings.default_agent_id,
+            props.get("agentVersion"),
+        )
+        await container.thread_access.create(
+            principal=principal,
+            agent_id=definition.definition.agent_id,
+            agent_version=definition.definition.version,
+            thread_id=payload.thread_id,
+        )
+    await container.thread_access.require_write(payload.thread_id, principal)
     message = await _resolve_user_input(
         payload=payload,
         props=props,
@@ -44,7 +57,7 @@ async def run_ag_ui(
 
     client_message_id = payload.run_id
     cursor = await container.event_store.latest_id(payload.thread_id)
-    await container.coordinator.submit(
+    await submit_idempotent(
         thread_id=payload.thread_id,
         request=MessageRequest(
             content=message,
@@ -54,6 +67,9 @@ async def run_ag_ui(
             target_run_id=props.get("targetRunId"),
             client_message_id=client_message_id,
         ),
+        coordinator=container.coordinator,
+        message_store=container.message_store,
+        event_store=container.event_store,
     )
 
     async def generator() -> AsyncIterator[str]:

@@ -26,8 +26,7 @@ async def principal_from_bearer_token(
     if container.settings.auth_mode in {"local", "hybrid"}:
         try:
             principal = container.token_service.principal_from_access_token(token)
-            await container.identity_service.get_active_user(principal.user_id)
-            return principal
+            return await container.identity_service.principal_for_user(principal.user_id)
         except AuthenticationError:
             if container.settings.auth_mode == "local":
                 raise
@@ -59,8 +58,9 @@ async def current_principal(
             user_id="legacy-admin-key",
             username="legacy-admin-key",
             display_name="Legacy Admin Key",
-            role=Role.ADMIN,
+            role=Role.ADMIN.value,
             permissions=ROLE_PERMISSIONS[Role.ADMIN],
+            tenant_id=None,
             auth_source="legacy-key",
         )
     raise AuthenticationError("Bearer authentication is required")
@@ -82,13 +82,15 @@ def require_permission(permission: Permission) -> Callable:
 
 def audit_actor(request: Request, principal: Principal) -> AuditActor:
     forwarded = request.headers.get("x-forwarded-for")
-    ip_address = forwarded.split(",", 1)[0].strip() if forwarded else (
-        request.client.host if request.client else None
+    ip_address = (
+        forwarded.split(",", 1)[0].strip()
+        if forwarded
+        else (request.client.host if request.client else None)
     )
     return AuditActor(
         user_id=principal.user_id,
         username=principal.username,
-        role=principal.role.value,
+        role=principal.role,
         request_id=getattr(request.state, "request_id", None),
         ip_address=ip_address,
         user_agent=request.headers.get("user-agent"),

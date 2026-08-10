@@ -47,9 +47,7 @@ def install_error_handlers(app: FastAPI) -> None:
                 message=exc.message,
                 details=exc.details,
             ),
-            headers={"WWW-Authenticate": "Bearer"}
-            if exc.status_code == 401
-            else None,
+            headers={"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None,
         )
 
     @app.exception_handler(RequestValidationError)

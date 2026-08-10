@@ -53,6 +53,33 @@ def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def stream_until(
+    client: httpx.Client,
+    thread_id: str,
+    token: str,
+    target_event: str,
+) -> list[dict]:
+    events: list[dict] = []
+    with client.stream(
+        "GET",
+        f"/api/v1/threads/{thread_id}/events?replay=true",
+        headers=auth(token),
+        timeout=60,
+    ) as stream:
+        assert stream.status_code == 200, stream.text
+        current_data: list[str] = []
+        for line in stream.iter_lines():
+            if line.startswith("data:"):
+                current_data.append(line[5:].strip())
+            elif not line and current_data:
+                event = json.loads("".join(current_data))
+                current_data.clear()
+                events.append(event)
+                if event["event_type"] == target_event:
+                    break
+    return events
+
+
 def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None:
     admin_token, admin = login(client, ADMIN_USERNAME, ADMIN_PASSWORD)
     assert admin["role"] == "admin"
@@ -90,7 +117,7 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
             "version": 1,
             "name": "Integration Agent",
             "description": "Created by the live Docker integration test.",
-            "tool_names": [],
+            "tool_names": ["emit_a2ui"],
             "middleware": [],
             "subagents": [],
             "registered_subagent_names": [],
@@ -125,9 +152,9 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
     assert forbidden.json()["error"]["code"] == "AUTH_FORBIDDEN"
 
     saved = client.put(
-        "/api/v1/admin/agents/integration-agent/1",
-        headers=auth(admin_token),
-        json={"definition": definition, "overwrite": False},
+            "/api/v1/admin/agents/integration-agent/1",
+            headers=auth(admin_token),
+            json={"definition": definition, "overwrite": True},
     )
     assert saved.status_code == 200, saved.text
 
@@ -190,6 +217,73 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
     assert "run_started" in event_types
     assert "run_completed" in event_types
     assert "Integration response completed." in answer
+
+    # Full Human-in-the-loop E2E: model emits request_user_input, the API
+    # publishes the A2UI surface and interrupts, then an action resumes the
+    # same LangGraph checkpoint and completes the run.
+    a2ui_thread = f"integration-a2ui-{int(time.time())}"
+    started = client.post(
+        f"/api/v1/threads/{a2ui_thread}/messages",
+        headers=auth(admin_token),
+        json={
+            "content": "E2E_A2UI_INTERRUPT",
+            "mode": "auto",
+            "agent_id": "integration-agent",
+            "agent_version": 1,
+        },
+    )
+    assert started.status_code in {200, 202}, started.text
+    first_events = stream_until(client, a2ui_thread, admin_token, "user_input_requested")
+    request_event = next(
+        item for item in first_events if item["event_type"] == "user_input_requested"
+    )
+    a2ui_event = next(item for item in first_events if item["event_type"] == "a2ui_message")
+    surface_id = a2ui_event["payload"]["message"]["createSurface"]["surfaceId"]
+    run_id = request_event["run_id"]
+
+    action = client.post(
+        f"/api/v1/threads/{a2ui_thread}/a2ui/actions",
+        headers=auth(admin_token),
+        json={
+            "message": {
+                "version": "v0.9.1",
+                "action": {
+                    "name": "submit_clarification",
+                    "surfaceId": surface_id,
+                    "sourceComponentId": "submit",
+                    "timestamp": "2026-07-18T00:00:00Z",
+                    "context": {},
+                },
+            },
+            "data_model": {"choice": "approved"},
+            "agent_id": "integration-agent",
+            "agent_version": 1,
+            "target_run_id": run_id,
+        },
+    )
+    assert action.status_code == 202, action.text
+    assert action.json()["action"] == "run_started"
+
+    resumed_events = stream_until(client, a2ui_thread, admin_token, "run_completed")
+    assert any(item["event_type"] == "a2ui_action_received" for item in resumed_events)
+    history = client.get(f"/api/v1/threads/{a2ui_thread}/history", headers=auth(admin_token))
+    assert history.status_code == 200
+    history_types = [item["event_type"] for item in history.json()]
+    assert "user_input_requested" in history_types
+    assert history_types.count("run_completed") == 1
+
+    deleted_thread = client.delete(
+        f"/api/v1/threads/{a2ui_thread}",
+        headers=auth(admin_token),
+    )
+    assert deleted_thread.status_code == 204
+    deleted_history = client.get(
+        f"/api/v1/threads/{a2ui_thread}/history",
+        headers=auth(admin_token),
+    )
+    # Deleted threads are soft-deleted in PostgreSQL and must no longer be
+    # addressable through the conversation API.
+    assert deleted_history.status_code == 404
 
     deleted = client.delete(
         "/api/v1/admin/agents/integration-agent/1",

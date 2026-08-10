@@ -19,10 +19,16 @@ from agent_platform.application.agents.components import (
 from agent_platform.application.agents.definitions import FileAgentDefinitionRepository
 from agent_platform.application.agents.mcp import MCPServerRegistry
 from agent_platform.application.agents.middleware import MiddlewareRegistry
+from agent_platform.application.agents.model_catalog import ModelCatalogService
 from agent_platform.application.agents.provider import AgentProvider
+from agent_platform.application.agents.tool_catalog import ManagedToolCatalogService
 from agent_platform.application.agents.tools import ToolRegistry
 from agent_platform.application.agents.validation import AgentDefinitionValidator
 from agent_platform.application.conversation.coordinator import ConversationCoordinator
+from agent_platform.application.conversation.interrupt_store import InterruptStore
+from agent_platform.application.conversation.message_store import ConversationMessageStore
+from agent_platform.application.conversation.run_store import AgentRunStore
+from agent_platform.application.conversation.thread_access import ThreadAccessService
 from agent_platform.core.config import Settings
 from agent_platform.infrastructure.redis.event_store import RedisEventStore
 from agent_platform.infrastructure.redis.run_repository import RedisRunRepository
@@ -48,9 +54,11 @@ class ApplicationContainer:
     agent_definitions: FileAgentDefinitionRepository
     agent_provider: AgentProvider
     tool_registry: ToolRegistry
+    tool_catalog: ManagedToolCatalogService
     middleware_registry: MiddlewareRegistry
     mcp_registry: MCPServerRegistry
     model_registry: ModelRegistry
+    model_catalog: ModelCatalogService
     response_formats: ResponseFormatRegistry
     state_schemas: StateSchemaRegistry
     context_schemas: ContextSchemaRegistry
@@ -62,6 +70,10 @@ class ApplicationContainer:
     definition_validator: AgentDefinitionValidator
     config_admin: ConfigurationAdminService
     coordinator: ConversationCoordinator
+    thread_access: ThreadAccessService
+    message_store: ConversationMessageStore
+    run_store: AgentRunStore
+    interrupt_store: InterruptStore
     worker: WorkerRuntime
     a2ui_service: A2UIService
     a2ui_catalogs: A2UICatalogRegistry

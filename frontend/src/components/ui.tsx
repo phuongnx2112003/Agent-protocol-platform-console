@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, CSSProperties, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
 export function Button({
   variant = 'primary',
@@ -13,30 +13,31 @@ export function Button({
   return <button className={clsx('button', `button-${variant}`, `button-${size}`, className)} {...props} />
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={clsx('card', className)}>{children}</section>
+export function Card({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return <section className={clsx('card', className)} style={style}>{children}</section>
 }
 
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }) {
   return <span className={clsx('badge', `badge-${tone}`)}>{children}</span>
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+export function Field({ label, hint, error, children, className }: { label: string; hint?: string; error?: string; children: ReactNode; className?: string }) {
   return (
     <label className={clsx('field', className)}>
       <span className="field-label">{label}</span>
       {children}
+      {error ? <span className="field-error" role="alert">{error}</span> : null}
       {hint ? <span className="field-hint">{hint}</span> : null}
     </label>
   )
 }
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={clsx('input', props.className)} {...props} />
+export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={clsx('input', className)} {...props} />
 }
 
-export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={clsx('textarea', props.className)} {...props} />
+export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={clsx('textarea', className)} {...props} />
 }
 
 export function Select({ children, className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {

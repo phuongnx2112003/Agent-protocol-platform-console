@@ -40,9 +40,7 @@ def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
                         "content": reasoning,
                         "message_type": type(message).__name__,
                         "metadata": json_safe(stream_metadata),
-                        "response_metadata": json_safe(
-                            getattr(message, "response_metadata", None)
-                        ),
+                        "response_metadata": json_safe(getattr(message, "response_metadata", None)),
                         "namespace": namespace,
                     },
                 )
@@ -59,13 +57,15 @@ def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
                         "message_type": type(message).__name__,
                         "tool_call_chunks": tool_call_chunks,
                         "metadata": json_safe(stream_metadata),
-                        "response_metadata": json_safe(
-                            getattr(message, "response_metadata", None)
-                        ),
+                        "response_metadata": json_safe(getattr(message, "response_metadata", None)),
                         "namespace": namespace,
                     },
                 )
             )
+
+        usage = _extract_usage(message, stream_metadata)
+        if usage:
+            events.append(("token_usage", usage))
 
         return events
 
@@ -82,6 +82,43 @@ def normalize_stream_item(item: Any) -> list[tuple[str, dict[str, Any]]]:
             },
         )
     ]
+
+
+def _extract_usage(message: Any, stream_metadata: Any) -> dict[str, int]:
+    """Normalize provider-specific usage metadata into token counts."""
+    candidates: list[Any] = []
+    if isinstance(stream_metadata, dict):
+        candidates.extend((stream_metadata.get("usage"), stream_metadata))
+    for value in (
+        getattr(message, "usage_metadata", None),
+        getattr(message, "response_metadata", None),
+    ):
+        candidates.append(value)
+
+    aliases = {
+        "input_tokens": ("input_tokens", "prompt_tokens", "prompt_eval_count"),
+        "output_tokens": ("output_tokens", "completion_tokens", "eval_count"),
+        "total_tokens": ("total_tokens",),
+    }
+    result: dict[str, int] = {}
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        for nested_key in ("usage", "token_usage"):
+            nested = candidate.get(nested_key)
+            if isinstance(nested, dict):
+                candidates.append(nested)
+        for name, keys in aliases.items():
+            if name in result:
+                continue
+            for key in keys:
+                value = candidate.get(key)
+                if isinstance(value, (int, float)) and value >= 0:
+                    result[name] = int(value)
+                    break
+    if "total_tokens" not in result and {"input_tokens", "output_tokens"}.issubset(result):
+        result["total_tokens"] = result["input_tokens"] + result["output_tokens"]
+    return result
 
 
 def _extract_reasoning_text(message: Any) -> str:

@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1.7
+
 FROM python:3.12-slim
 
 ARG INSTALL_DEV=false
@@ -8,12 +10,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# stdio MCP servers commonly use npx (for example, the filesystem server).
+# Keep the runtime capable of launching those configured MCP processes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs npm \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml requirements.txt ./
 COPY src ./src
-RUN if [ "$INSTALL_DEV" = "true" ]; then \
-      pip install --no-cache-dir '.[dev]'; \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    if [ "$INSTALL_DEV" = "true" ]; then \
+      pip install '.[dev]'; \
     else \
-      pip install --no-cache-dir .; \
+      pip install .; \
     fi
 
 COPY alembic.ini ./alembic.ini

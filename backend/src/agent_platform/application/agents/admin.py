@@ -336,9 +336,7 @@ class ConfigurationAdminService:
         *,
         actor: AuditActor | None = None,
     ) -> None:
-        before = {
-            "agents": [item.model_dump(mode="json") for item in self._a2a_remotes.list_all()]
-        }
+        before = {"agents": [item.model_dump(mode="json") for item in self._a2a_remotes.list_all()]}
         after = RemoteAgentFile(agents=update.agents).model_dump(mode="json")
         try:
             self._ensure_unique(
@@ -493,9 +491,7 @@ class ConfigurationAdminService:
             key=str,
         )
         if duplicates:
-            raise ValueError(
-                f"Duplicate {label} values: " + ", ".join(map(str, duplicates))
-            )
+            raise ValueError(f"Duplicate {label} values: " + ", ".join(map(str, duplicates)))
 
     @staticmethod
     def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -605,9 +601,7 @@ class ConfigurationAdminService:
                         "outcome": "failure",
                     },
                 )
-                raise ConfigurationLockedError(
-                    "Another configuration update is in progress"
-                )
+                raise ConfigurationLockedError("Another configuration update is in progress")
             try:
                 yield
             finally:

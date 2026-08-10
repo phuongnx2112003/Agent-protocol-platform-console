@@ -95,6 +95,7 @@ class FakeRepository:
     def __init__(self) -> None:
         self.active: dict[str, ActiveRun] = {}
         self.pending: dict[str, deque[PendingTurn]] = {}
+        self.queue_status: dict[str, str] = {}
 
     async def set_active(self, active: ActiveRun) -> None:
         self.active[active.thread_id] = active
@@ -126,6 +127,15 @@ class FakeRepository:
         queue = self.pending.setdefault(thread_id, deque())
         return queue.popleft() if queue else None
 
+    async def pending_count(self, thread_id: str) -> int:
+        return len(self.pending.get(thread_id, ()))
+
+    async def get_queue_status(self, thread_id: str) -> str:
+        return self.queue_status.get(thread_id, "idle")
+
+    async def set_queue_status(self, thread_id: str, status: str) -> None:
+        self.queue_status[thread_id] = status
+
     async def set_worker_heartbeat(self, owner_id: str, ttl_seconds: int) -> None:
         return None
 
@@ -153,8 +163,7 @@ class FakeEventStore:
         async with self.condition:
             await asyncio.wait_for(
                 self.condition.wait_for(
-                    lambda: sum(e.event_type == event_type for e in self.events)
-                    >= count
+                    lambda: sum(e.event_type == event_type for e in self.events) >= count
                 ),
                 timeout=3,
             )
@@ -202,9 +211,7 @@ async def test_worker_merge_current_preserves_old_progress() -> None:
     )
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:merge-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:merge-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]
@@ -242,9 +249,7 @@ async def test_worker_latest_only_uses_pre_run_checkpoint() -> None:
     )
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:latest-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:latest-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]
@@ -273,9 +278,7 @@ async def test_worker_runs_separate_turn_from_fifo_queue() -> None:
     await repository.enqueue_turn("queue-worker", make_turn("second", "m2"))
     await events.wait_for("thread_idle")
 
-    snapshot = await graph.aget_state(
-        {"configurable": {"thread_id": "test:v1:queue-worker"}}
-    )
+    snapshot = await graph.aget_state({"configurable": {"thread_id": "test:v1:queue-worker"}})
     human_contents = [
         message.content
         for message in snapshot.values["messages"]

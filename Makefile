@@ -1,7 +1,10 @@
-.PHONY: up down logs migrate backend-test frontend-test frontend-build check integration clean
+.PHONY: up dev down logs migrate backend-test frontend-test frontend-build check integration clean
 
 up:
 	docker compose up --build
+
+dev:
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build api-dev frontend-dev
 
 down:
 	docker compose down
@@ -24,9 +27,11 @@ frontend-build:
 check: backend-test frontend-test frontend-build
 
 integration:
-	docker compose -f docker-compose.integration.yml up \
-		--build --abort-on-container-exit --exit-code-from integration-tests
-	docker compose -f docker-compose.integration.yml down -v --remove-orphans
+	set -e; \
+	trap 'docker compose -f docker-compose.integration.yml down -v --remove-orphans' EXIT; \
+	docker compose -f docker-compose.integration.yml down -v --remove-orphans; \
+	docker compose -f docker-compose.integration.yml up -d --build redis-test postgres-test fake-llm migrate-test api-test; \
+	docker compose -f docker-compose.integration.yml run --rm integration-tests
 
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

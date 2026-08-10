@@ -59,10 +59,15 @@ class A2UIService:
     ) -> str:
         catalog_id = await self._redis.get(self._surface_key(thread_id, surface_id))
         if not catalog_id:
-            raise ValueError(
-                f"A2UI surface {surface_id!r} does not exist for thread {thread_id!r}"
-            )
+            raise ValueError(f"A2UI surface {surface_id!r} does not exist for thread {thread_id!r}")
         return str(catalog_id)
+
+    async def delete_thread(self, thread_id: str) -> None:
+        """Remove renderer surface state belonging to a deleted thread."""
+        pattern = f"agent:a2ui:thread:{thread_id}:surface:*:catalog"
+        keys = [key async for key in self._redis.scan_iter(match=pattern)]
+        if keys:
+            await self._redis.delete(*keys)
 
     async def _validate_and_apply_surface_state(
         self,
@@ -86,16 +91,14 @@ class A2UIService:
         catalog_id = await self._redis.get(key)
         if not catalog_id:
             raise ValueError(
-                f"A2UI surface {message.surface_id!r} must be created before "
-                f"{message.operation}"
+                f"A2UI surface {message.surface_id!r} must be created before {message.operation}"
             )
 
         if message.updateComponents is not None:
             self._catalogs.validate_component_names(
                 catalog_id=str(catalog_id),
                 component_names=[
-                    component.component
-                    for component in message.updateComponents.components
+                    component.component for component in message.updateComponents.components
                 ],
             )
 

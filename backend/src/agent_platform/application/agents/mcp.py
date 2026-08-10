@@ -44,21 +44,22 @@ class MCPServerFile(BaseModel):
 
 
 class MCPServerRegistry:
-    def __init__(self, config_path: Path) -> None:
+    def __init__(self, config_path: Path, *, filesystem_enabled: bool = False) -> None:
         self._config_path = config_path
+        self._filesystem_enabled = filesystem_enabled
         self._servers: dict[str, MCPServerDefinition] = {}
 
     async def load(self) -> None:
         if not self._config_path.exists():
             self._servers = {}
             return
-        payload = MCPServerFile.model_validate_json(
-            self._config_path.read_text(encoding="utf-8")
-        )
+        payload = MCPServerFile.model_validate_json(self._config_path.read_text(encoding="utf-8"))
         servers: dict[str, MCPServerDefinition] = {}
         for server in payload.servers:
             if server.name in servers:
                 raise RuntimeError(f"Duplicate MCP server definition: {server.name}")
+            if server.name == "local-filesystem" and not self._filesystem_enabled:
+                server = server.model_copy(update={"enabled": False})
             servers[server.name] = server
         self._servers = servers
 

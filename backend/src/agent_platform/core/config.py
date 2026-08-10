@@ -16,8 +16,15 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="agent-protocol-platform", alias="APP_NAME")
+    environment: str = Field(
+        default="development", alias="ENVIRONMENT", pattern="^(development|staging|production)$"
+    )
     app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT", ge=1, le=65535)
+    worker_mode: str = Field(
+        default="embedded", alias="WORKER_MODE", pattern="^(embedded|external)$"
+    )
+    runtime_role: str = Field(default="api", alias="RUNTIME_ROLE", pattern="^(api|worker)$")
     public_base_url: str = Field(default="http://localhost:8000", alias="PUBLIC_BASE_URL")
     cors_origins: list[str] = Field(default_factory=list, alias="CORS_ORIGINS")
 
@@ -28,6 +35,8 @@ class Settings(BaseSettings):
         alias="JWT_SECRET_KEY",
         min_length=32,
     )
+    data_encryption_key: str | None = Field(default=None, alias="DATA_ENCRYPTION_KEY")
+    python_tool_runner_socket: str = "/var/run/agent-tools/runner.sock"
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_issuer: str = Field(default="agent-protocol-platform", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="agent-platform-console", alias="JWT_AUDIENCE")
@@ -37,19 +46,13 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = Field(
         default=7, alias="REFRESH_TOKEN_EXPIRE_DAYS", ge=1, le=90
     )
-    refresh_cookie_name: str = Field(
-        default="agent_platform_refresh", alias="REFRESH_COOKIE_NAME"
-    )
+    refresh_cookie_name: str = Field(default="agent_platform_refresh", alias="REFRESH_COOKIE_NAME")
     refresh_cookie_secure: bool = Field(default=False, alias="REFRESH_COOKIE_SECURE")
     refresh_cookie_samesite: str = Field(
         default="lax", alias="REFRESH_COOKIE_SAMESITE", pattern="^(lax|strict|none)$"
     )
-    bootstrap_admin_username: str | None = Field(
-        default=None, alias="BOOTSTRAP_ADMIN_USERNAME"
-    )
-    bootstrap_admin_password: str | None = Field(
-        default=None, alias="BOOTSTRAP_ADMIN_PASSWORD"
-    )
+    bootstrap_admin_username: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_USERNAME")
+    bootstrap_admin_password: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_PASSWORD")
     bootstrap_admin_email: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_EMAIL")
     bootstrap_admin_display_name: str = Field(
         default="Platform Administrator", alias="BOOTSTRAP_ADMIN_DISPLAY_NAME"
@@ -92,9 +95,7 @@ class Settings(BaseSettings):
         default="postgresql://agent:agent@localhost:5432/agent",
         alias="POSTGRES_URL",
     )
-    security_auto_create_tables: bool = Field(
-        default=False, alias="SECURITY_AUTO_CREATE_TABLES"
-    )
+    security_auto_create_tables: bool = Field(default=False, alias="SECURITY_AUTO_CREATE_TABLES")
 
     agent_definitions_dir: Path = Field(
         default=Path("configs/agents"), alias="AGENT_DEFINITIONS_DIR"
@@ -105,9 +106,8 @@ class Settings(BaseSettings):
     mcp_servers_file: Path = Field(
         default=Path("configs/mcp-servers.json"), alias="MCP_SERVERS_FILE"
     )
-    agent_assets_root: Path = Field(
-        default=Path("."), alias="AGENT_ASSETS_ROOT"
-    )
+    mcp_filesystem_enabled: bool = Field(default=False, alias="MCP_FILESYSTEM_ENABLED")
+    agent_assets_root: Path = Field(default=Path("."), alias="AGENT_ASSETS_ROOT")
     default_agent_id: str = Field(default="default", alias="DEFAULT_AGENT_ID")
 
     default_llm_model: str = Field(default="gpt-4.1-mini", alias="DEFAULT_LLM_MODEL")
@@ -126,12 +126,8 @@ class Settings(BaseSettings):
         default="Dynamic Deep Agent exposed through A2A", alias="A2A_AGENT_DESCRIPTION"
     )
 
-    a2a_auth_mode: str = Field(
-        default="none", alias="A2A_AUTH_MODE", pattern="^(none|bearer)$"
-    )
-    a2a_bearer_tokens: list[str] = Field(
-        default_factory=list, alias="A2A_BEARER_TOKENS"
-    )
+    a2a_auth_mode: str = Field(default="none", alias="A2A_AUTH_MODE", pattern="^(none|bearer)$")
+    a2a_bearer_tokens: list[str] = Field(default_factory=list, alias="A2A_BEARER_TOKENS")
 
     a2a_task_timeout_seconds: float = Field(
         default=900.0,
@@ -150,9 +146,7 @@ class Settings(BaseSettings):
         default="a2a_tasks", alias="A2A_TASK_TABLE_NAME", pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$"
     )
     a2a_task_create_table: bool = Field(default=True, alias="A2A_TASK_CREATE_TABLE")
-    a2a_database_pool_size: int = Field(
-        default=5, alias="A2A_DATABASE_POOL_SIZE", ge=1, le=100
-    )
+    a2a_database_pool_size: int = Field(default=5, alias="A2A_DATABASE_POOL_SIZE", ge=1, le=100)
     a2a_database_max_overflow: int = Field(
         default=10, alias="A2A_DATABASE_MAX_OVERFLOW", ge=0, le=200
     )
@@ -174,10 +168,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_durable_a2a_store(self) -> Settings:
-        if (
-            self.a2a_task_store_backend == "memory"
-            and not self.allow_in_memory_a2a_task_store
-        ):
+        if self.a2a_task_store_backend == "memory" and not self.allow_in_memory_a2a_task_store:
             raise ValueError(
                 "In-memory A2A task storage is disabled. Set "
                 "ALLOW_IN_MEMORY_A2A_TASK_STORE=true only for disposable local tests."
@@ -220,17 +211,28 @@ class Settings(BaseSettings):
                 if not value
             ]
             if missing:
-                raise ValueError(
-                    "OIDC authentication requires: " + ", ".join(missing)
-                )
+                raise ValueError("OIDC authentication requires: " + ", ".join(missing))
         if self.a2a_auth_mode == "bearer" and not self.a2a_bearer_tokens:
-            raise ValueError(
-                "A2A_AUTH_MODE=bearer requires A2A_BEARER_TOKENS"
-            )
+            raise ValueError("A2A_AUTH_MODE=bearer requires A2A_BEARER_TOKENS")
         if self.allow_legacy_admin_key and not self.admin_api_key:
-            raise ValueError(
-                "ALLOW_LEGACY_ADMIN_KEY=true requires ADMIN_API_KEY"
-            )
+            raise ValueError("ALLOW_LEGACY_ADMIN_KEY=true requires ADMIN_API_KEY")
+        if self.environment == "production":
+            unsafe_defaults = []
+            if self.jwt_secret_key == "change-this-development-secret-with-at-least-32-characters":
+                unsafe_defaults.append("JWT_SECRET_KEY")
+            if not self.data_encryption_key or len(self.data_encryption_key) < 32:
+                unsafe_defaults.append("DATA_ENCRYPTION_KEY")
+            if not self.refresh_cookie_secure:
+                unsafe_defaults.append("REFRESH_COOKIE_SECURE=true")
+            if self.a2a_enabled and self.a2a_auth_mode == "none":
+                unsafe_defaults.append("A2A_AUTH_MODE=bearer")
+            if "localhost" in self.public_base_url or self.public_base_url.startswith("http://"):
+                unsafe_defaults.append("PUBLIC_BASE_URL=https://...")
+            if unsafe_defaults:
+                raise ValueError(
+                    "Production configuration is unsafe; configure: "
+                    + ", ".join(unsafe_defaults)
+                )
         return self
 
 

@@ -44,18 +44,14 @@ class ModelDefinition(BaseModel):
                 bool(self.headers_from_secrets),
             ]
             if any(configured_fields):
-                raise ValueError(
-                    "Registered models must not also configure direct provider fields"
-                )
+                raise ValueError("Registered models must not also configure direct provider fields")
             return self
 
         if self.model_name is None:
             raise ValueError("model_name is required when registry_name is not set")
 
         if self.adapter == ModelAdapter.OPENAI_COMPATIBLE and self.api_key_secret is None:
-            raise ValueError(
-                "api_key_secret is required for OpenAI-compatible model configuration"
-            )
+            raise ValueError("api_key_secret is required for OpenAI-compatible model configuration")
 
         if self.adapter == ModelAdapter.OLLAMA_NATIVE and self.base_url is None:
             raise ValueError("base_url is required for ollama_native model configuration")
@@ -82,8 +78,7 @@ class MCPDefinition(BaseModel):
         overlap = set(self.tool_allowlist) & set(self.tool_denylist)
         if overlap:
             raise ValueError(
-                "MCP tool_allowlist and tool_denylist overlap: "
-                + ", ".join(sorted(overlap))
+                "MCP tool_allowlist and tool_denylist overlap: " + ", ".join(sorted(overlap))
             )
         return self
 
@@ -109,9 +104,7 @@ class ResponseFormatDefinition(BaseModel):
     def exactly_one_source(self) -> ResponseFormatDefinition:
         values = [self.registry_name is not None, self.json_schema is not None]
         if sum(values) != 1:
-            raise ValueError(
-                "response_format requires exactly one of registry_name or json_schema"
-            )
+            raise ValueError("response_format requires exactly one of registry_name or json_schema")
         return self
 
 
@@ -228,9 +221,7 @@ class FileAgentDefinitionRepository:
         validator: Callable[[list[AgentDefinition]], None] | None = None,
     ) -> None:
         if not self._directory.exists():
-            raise RuntimeError(
-                f"Agent definitions directory not found: {self._directory}"
-            )
+            raise RuntimeError(f"Agent definitions directory not found: {self._directory}")
 
         definitions: dict[tuple[str, int], AgentDefinition] = {}
         paths: dict[tuple[str, int], Path] = {}
@@ -262,9 +253,7 @@ class FileAgentDefinitionRepository:
             if stored_id == agent_id and definition.enabled
         ]
         if not candidates:
-            raise AgentDefinitionNotFoundError(
-                f"Agent {agent_id!r} does not exist or is disabled"
-            )
+            raise AgentDefinitionNotFoundError(f"Agent {agent_id!r} does not exist or is disabled")
 
         if version is None:
             return max(candidates, key=lambda item: item.version)

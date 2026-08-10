@@ -15,9 +15,7 @@ def test_custom_reasoning_channel_is_separated_from_answer() -> None:
         additional_kwargs={"reasoning_content": "considering options"},
         response_metadata={"_custom_channel": "reasoning"},
     )
-    events = _event_map(
-        {"type": "messages", "data": (message, {"langgraph_node": "model"})}
-    )
+    events = _event_map({"type": "messages", "data": (message, {"langgraph_node": "model"})})
 
     assert events["reasoning_chunk"]["content"] == "considering options"
     assert "message_chunk" not in events

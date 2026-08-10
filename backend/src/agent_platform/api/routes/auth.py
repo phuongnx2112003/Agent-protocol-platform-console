@@ -112,5 +112,4 @@ async def me(
             created_at=now,
             updated_at=now,
         )
-    user = await container.identity_service.get_active_user(principal.user_id)
-    return container.identity_service._user_response(user)
+    return await container.identity_service.user_response(principal.user_id)

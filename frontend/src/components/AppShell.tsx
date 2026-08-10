@@ -1,6 +1,7 @@
 import {
   Activity,
   Bot,
+  BrainCircuit,
   Boxes,
   Cable,
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
   Network,
   Settings,
   Users,
+  Wrench,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useState } from 'react'
@@ -22,6 +24,8 @@ import { useAuthStore } from '@/store/auth'
 const navigation = [
   { to: '/', label: 'Tổng quan', icon: Gauge, end: true, permission: 'platform:read' },
   { to: '/agents', label: 'Agents', icon: Bot, permission: 'agents:read' },
+  { to: '/llm-providers', label: 'LLM Providers', icon: BrainCircuit, permission: 'models:read' },
+  { to: '/tools', label: 'Tools', icon: Wrench, permission: 'tools:read' },
   { to: '/mcp', label: 'MCP Servers', icon: Cable, permission: 'mcp:read' },
   { to: '/a2a', label: 'A2A Remotes', icon: Network, permission: 'a2a:read' },
   { to: '/playground', label: 'Playground', icon: MessageSquareText, permission: 'playground:use' },

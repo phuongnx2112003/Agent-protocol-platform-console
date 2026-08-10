@@ -10,10 +10,12 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(root, 'src') } },
   server: {
     port: 5173,
+    // The development Compose service runs inside Docker, so its API target
+    // must be configurable instead of always pointing at its own localhost.
     proxy: {
-      '/api': { target: 'http://localhost:8000', changeOrigin: true },
-      '/health': { target: 'http://localhost:8000', changeOrigin: true },
-      '/a2a': { target: 'http://localhost:8000', changeOrigin: true },
+      '/api': { target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000', changeOrigin: true },
+      '/health': { target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000', changeOrigin: true },
+      '/a2a': { target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000', changeOrigin: true },
     },
   },
 })

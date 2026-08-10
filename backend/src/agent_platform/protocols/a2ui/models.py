@@ -34,6 +34,32 @@ class UpdateComponentsPayload(BaseModel):
     surfaceId: str = Field(min_length=1)
     components: list[A2UIComponent] = Field(min_length=1)
 
+    @model_validator(mode="before")
+    @classmethod
+    def flatten_nested_components(cls, value: Any) -> Any:
+        """Accept the common LLM shape using props and nested child objects.
+
+        The renderer contract is deliberately flat: component properties live at
+        the component root and ``children`` contains component IDs. Models often
+        produce a React-like ``props.children`` tree, so normalize it at the
+        protocol boundary instead of publishing a valid-looking blank surface.
+        """
+        if not isinstance(value, dict) or not isinstance(value.get("components"), list):
+            return value
+        normalized = dict(value)
+        flattened: list[dict[str, Any]] = []
+        for component in value["components"]:
+            flattened.extend(_flatten_component(component))
+        normalized["components"] = flattened
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_component_graph(self) -> UpdateComponentsPayload:
+        ids = [component.id for component in self.components]
+        if len(ids) != len(set(ids)):
+            raise ValueError("A2UI component IDs must be unique within an update")
+        return self
+
 
 class UpdateDataModelPayload(BaseModel):
     surfaceId: str = Field(min_length=1)
@@ -124,3 +150,36 @@ class A2UIActionRequest(BaseModel):
     )
     agent_version: int | None = Field(default=None, ge=1)
     target_run_id: str | None = None
+
+
+def _flatten_component(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, dict):
+        return [value]
+
+    component = dict(value)
+    props = component.pop("props", None)
+    if isinstance(props, dict):
+        component = {**props, **component}
+
+    children = component.get("children")
+    descendants: list[dict[str, Any]] = []
+    if isinstance(children, list):
+        child_ids: list[str] = []
+        for child in children:
+            if isinstance(child, dict):
+                normalized_children = _flatten_component(child)
+                if normalized_children:
+                    child_id = normalized_children[0].get("id")
+                    if child_id:
+                        child_ids.append(str(child_id))
+                    descendants.extend(normalized_children)
+            elif isinstance(child, str):
+                child_ids.append(child)
+        component["children"] = child_ids
+
+    if component.get("component") == "Button" and "label" not in component:
+        component["label"] = component.get("text", "Thực hiện")
+    if isinstance(component.get("action"), str):
+        component["action"] = {"name": component["action"]}
+
+    return [component, *descendants]
