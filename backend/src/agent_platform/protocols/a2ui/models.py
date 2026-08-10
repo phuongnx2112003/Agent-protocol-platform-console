@@ -179,5 +179,7 @@ def _flatten_component(value: Any) -> list[dict[str, Any]]:
 
     if component.get("component") == "Button" and "label" not in component:
         component["label"] = component.get("text", "Thực hiện")
+    if isinstance(component.get("action"), str):
+        component["action"] = {"name": component["action"]}
 
     return [component, *descendants]

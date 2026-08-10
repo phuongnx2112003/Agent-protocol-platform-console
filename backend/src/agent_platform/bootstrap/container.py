@@ -25,6 +25,10 @@ from agent_platform.application.agents.tool_catalog import ManagedToolCatalogSer
 from agent_platform.application.agents.tools import ToolRegistry
 from agent_platform.application.agents.validation import AgentDefinitionValidator
 from agent_platform.application.conversation.coordinator import ConversationCoordinator
+from agent_platform.application.conversation.interrupt_store import InterruptStore
+from agent_platform.application.conversation.message_store import ConversationMessageStore
+from agent_platform.application.conversation.run_store import AgentRunStore
+from agent_platform.application.conversation.thread_access import ThreadAccessService
 from agent_platform.core.config import Settings
 from agent_platform.infrastructure.redis.event_store import RedisEventStore
 from agent_platform.infrastructure.redis.run_repository import RedisRunRepository
@@ -66,6 +70,10 @@ class ApplicationContainer:
     definition_validator: AgentDefinitionValidator
     config_admin: ConfigurationAdminService
     coordinator: ConversationCoordinator
+    thread_access: ThreadAccessService
+    message_store: ConversationMessageStore
+    run_store: AgentRunStore
+    interrupt_store: InterruptStore
     worker: WorkerRuntime
     a2ui_service: A2UIService
     a2ui_catalogs: A2UICatalogRegistry

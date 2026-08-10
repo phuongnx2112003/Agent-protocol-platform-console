@@ -98,9 +98,9 @@ export function UsersPage() {
             <Field label="Display name"><Input disabled={!canWriteUsers} value={draft.display_name} onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} /></Field>
             <Field label="Email"><Input disabled={!canWriteUsers} value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} /></Field>
             <Field label="Role"><RoleSelect disabled={!canWriteUsers} roles={roleList} value={draft.role} onChange={(role) => setDraft({ ...draft, role })} /></Field>
-            <Field label="Password" className="span-2" hint="Tối thiểu 12 ký tự."><Input disabled={!canWriteUsers} type="password" autoComplete="new-password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} /></Field>
+            <Field label="Password" className="span-2" hint="Tối thiểu 6 ký tự."><Input disabled={!canWriteUsers} type="password" autoComplete="new-password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} /></Field>
           </div>
-          {canWriteUsers ? <Button disabled={createUser.isPending || draft.password.length < 12 || !draft.username || !draft.display_name} onClick={() => createUser.mutate()}><Plus size={16} />Tạo user</Button> : null}
+          {canWriteUsers ? <Button disabled={createUser.isPending || draft.password.length < 6 || !draft.username || !draft.display_name} onClick={() => createUser.mutate()}><Plus size={16} />Tạo user</Button> : null}
         </Card>
         <Card>
           <div className="card-header"><h2>Danh sách</h2><Badge>{users.data?.length ?? 0}</Badge></div>
@@ -116,10 +116,10 @@ export function UsersPage() {
           <Field label="Email"><Input disabled={!canWriteUsers} value={selected.email ?? ''} onChange={(e) => setSelected({ ...selected, email: e.target.value || null })} /></Field>
           <Field label="Role"><RoleSelect disabled={!canWriteUsers} roles={roleList} value={selected.role} onChange={(role) => setSelected({ ...selected, role, permissions: roleList.find((item) => item.slug === role)?.permissions ?? [] })} /></Field>
           <label className="switch-row"><input disabled={!canWriteUsers} type="checkbox" checked={selected.is_active} onChange={(e) => setSelected({ ...selected, is_active: e.target.checked })} /><span>Tài khoản hoạt động</span></label>
-          <Field className="span-2" label="Đặt mật khẩu mới" hint="Để trống nếu không đổi. Khi đổi, mọi refresh session hiện tại của user sẽ bị thu hồi."><Input disabled={!canWriteUsers} type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></Field>
+          <Field className="span-2" label="Đặt mật khẩu mới" hint="Tối thiểu 6 ký tự. Để trống nếu không đổi. Khi đổi, mọi refresh session hiện tại của user sẽ bị thu hồi."><Input disabled={!canWriteUsers} type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></Field>
         </div>
         <div className="permission-preview"><strong>Quyền hiệu lực ({selected.permissions.length})</strong><div className="chip-row">{selected.permissions.map((item) => <Badge key={item}>{item}</Badge>)}</div></div>
-        {canWriteUsers ? <Button disabled={updateUser.isPending || Boolean(newPassword && newPassword.length < 12)} onClick={() => updateUser.mutate(selected)}><Save size={16} />Lưu user</Button> : null}
+        {canWriteUsers ? <Button disabled={updateUser.isPending || Boolean(newPassword && newPassword.length < 6)} onClick={() => updateUser.mutate(selected)}><Save size={16} />Lưu user</Button> : null}
       </Card> : null}
     </> : <div className="management-layout rbac-role-layout">
       <Card className="management-list">

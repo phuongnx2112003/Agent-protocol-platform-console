@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from agent_platform.application.conversation.submission import submit_idempotent
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.domain.models import AgentEvent, MessageMode, MessageRequest
 from agent_platform.protocols.a2ui.models import (
@@ -44,9 +45,10 @@ async def publish_a2ui(
     thread_id: str,
     payload: A2UIPublishRequest,
     request: Request,
-    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+    principal: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> dict[str, object]:
     container: ApplicationContainer = request.app.state.container
+    await container.thread_access.require_write(thread_id, principal)
     try:
         event_ids = await container.a2ui_service.publish(
             thread_id=thread_id,
@@ -63,7 +65,7 @@ async def submit_a2ui_action(
     thread_id: str,
     payload: A2UIActionRequest,
     request: Request,
-    _: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
+    principal: Annotated[Principal, Depends(require_permission(Permission.PLAYGROUND_USE))],
 ) -> dict[str, object]:
     """Receive a trusted renderer action and route it back to the agent.
 
@@ -73,6 +75,7 @@ async def submit_a2ui_action(
     """
 
     container: ApplicationContainer = request.app.state.container
+    await container.thread_access.require_write(thread_id, principal)
     action = payload.message.action
     try:
         catalog_id = await container.a2ui_service.validate_action_surface(
@@ -92,23 +95,23 @@ async def submit_a2ui_action(
         },
         ensure_ascii=False,
     )
-    # A request_user_input tool leaves a durable marker as the latest event.
-    # In that case this action resumes the LangGraph checkpoint instead of
-    # starting a second independent user turn.
+    # A request_user_input tool creates a durable interrupt record. The action
+    # resumes that checkpoint instead of starting a second independent turn.
     resume_context: dict[str, object] = {}
-    history = await container.event_store.history(thread_id)
-    latest_event = history[-1][1] if history else None
-    if (
-        latest_event is not None
-        and latest_event.event_type == "user_input_requested"
-        and (payload.target_run_id is None or latest_event.run_id == payload.target_run_id)
-    ):
+    interrupt = await container.interrupt_store.pending(
+        thread_id=thread_id, run_id=payload.target_run_id
+    )
+    if interrupt is not None:
+        if not await container.interrupt_store.resolve(
+            interrupt_id=interrupt.id, user_id=principal.user_id
+        ):
+            raise HTTPException(status_code=409, detail="A2UI interrupt has already been resolved")
         resume_context = {
             "__a2ui_resume__": payload.data_model,
             "__a2ui_surface_id__": action.surfaceId,
             "__a2ui_action_name__": action.name,
         }
-    result = await container.coordinator.submit(
+    result = await submit_idempotent(
         thread_id=thread_id,
         request=MessageRequest(
             content=content,
@@ -118,6 +121,9 @@ async def submit_a2ui_action(
             target_run_id=payload.target_run_id,
             context=resume_context,
         ),
+        coordinator=container.coordinator,
+        message_store=container.message_store,
+        event_store=container.event_store,
     )
     await container.event_store.publish(
         AgentEvent(

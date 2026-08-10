@@ -17,7 +17,7 @@ export function PlaygroundPage() {
   const threadsQuery = useQuery({ queryKey: ['threads'], queryFn: api.threads, staleTime: 5_000 })
   const agents = useMemo(() => (agentsQuery.data ?? []).filter((item) => item.enabled), [agentsQuery.data])
   const [agentKey, setAgentKey] = useState('')
-  const [threadId, setThreadId] = useState(() => `console-${crypto.randomUUID().slice(0, 8)}`)
+  const [threadId, setThreadId] = useState('')
   const [mode, setMode] = useState<MessageMode>('auto')
   const [content, setContent] = useState('Hãy giới thiệu khả năng của bạn và trả về một giao diện A2UI đơn giản nếu phù hợp.')
   const [contextText, setContextText] = useState('{\n  "user_id": "console-user",\n  "tenant_id": "local"\n}')
@@ -43,17 +43,29 @@ export function PlaygroundPage() {
     streamAbortRef.current = controller
     const consumeThread = async () => {
       try {
+        if (!threadId) {
+          const created = await api.createThread({})
+          if (!controller.signal.aborted) setThreadId(created.thread_id)
+          return
+        }
         const history = await api.threadHistory(threadId)
         if (controller.signal.aborted) return
         setEvents(history)
         history.forEach((event) => handleAgentEvent(event))
+        const latestEventId = history.at(-1)?.event_id
+        const eventPath = latestEventId
+          ? `/api/v1/threads/${encodeURIComponent(threadId)}/events?last_event_id=${encodeURIComponent(latestEventId)}`
+          : `/api/v1/threads/${encodeURIComponent(threadId)}/events`
         await streamAuthenticated(
-          `/api/v1/threads/${encodeURIComponent(threadId)}/events`,
+          eventPath,
           controller.signal,
-          ({ data }) => {
+          ({ data, id }) => {
             try {
               const event = JSON.parse(data) as AgentEvent
-              setEvents((items) => [...items.slice(-1999), event])
+              setEvents((items) => {
+                if (id && items.some((item) => item.event_id === id)) return items
+                return [...items.slice(-1999), { ...event, event_id: id || event.event_id }]
+              })
               handleAgentEvent(event)
             } catch {
               // Heartbeats and malformed diagnostic events are ignored.
@@ -208,7 +220,7 @@ export function PlaygroundPage() {
 
   const changeAgent = (nextAgentKey: string) => {
     setAgentKey(nextAgentKey)
-    setThreadId(`console-${crypto.randomUUID().slice(0, 8)}`)
+    setThreadId('')
     setActiveRunId(null)
     setStatus('idle')
     setError('')
@@ -221,7 +233,7 @@ export function PlaygroundPage() {
       streamAbortRef.current?.abort()
       await api.deleteThread(threadId)
       await threadsQuery.refetch()
-      setThreadId(`console-${crypto.randomUUID().slice(0, 8)}`)
+      setThreadId('')
       setActiveRunId(null)
       setStatus('idle')
       setEvents([])
@@ -278,7 +290,7 @@ export function PlaygroundPage() {
 
   return (
     <>
-      <PageHeader title="Agent Playground" description="Test chat streaming, message steering, RunControl và A2UI renderer." actions={<Button variant="ghost" onClick={() => setThreadId(`console-${crypto.randomUUID().slice(0, 8)}`)}><RotateCcw size={16} />Thread mới</Button>} />
+      <PageHeader title="Agent Playground" description="Test chat streaming, message steering, RunControl và A2UI renderer." actions={<Button variant="ghost" onClick={() => setThreadId('')}><RotateCcw size={16} />Thread mới</Button>} />
       {error ? <div className="alert alert-danger">{error}</div> : null}
       <div className="playground-layout">
         <aside className="playground-sidebar">

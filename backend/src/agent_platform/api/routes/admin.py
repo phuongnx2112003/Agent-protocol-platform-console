@@ -28,6 +28,11 @@ from agent_platform.security.models import Permission, Principal
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Administration"])
 Container = Annotated[ApplicationContainer, Depends(get_container)]
+MAX_SKILL_ZIP_BYTES = 10 * 1024 * 1024
+MAX_SKILL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_SKILL_MEMBERS = 200
+MAX_SKILL_MEMBER_BYTES = 5 * 1024 * 1024
+MAX_SKILL_PATH_DEPTH = 10
 
 
 class MCPToolsResolveRequest(MCPDefinition):
@@ -476,13 +481,36 @@ async def upload_skill(
     filename = Path(file.filename or "").name
     if filename.lower().endswith(".zip"):
         content = await file.read()
-        if len(content) > 10_485_760:
+        if len(content) > MAX_SKILL_ZIP_BYTES:
             raise HTTPException(status_code=413, detail="Skill package must be 10 MiB or smaller")
         try:
             archive = zipfile.ZipFile(BytesIO(content))
         except zipfile.BadZipFile as exc:
             raise HTTPException(status_code=422, detail="Invalid skill ZIP package") from exc
         members = [item for item in archive.infolist() if not item.is_dir()]
+        if len(members) > MAX_SKILL_MEMBERS:
+            raise HTTPException(status_code=422, detail="Skill package contains too many files")
+        total_size = 0
+        for item in members:
+            parts = Path(item.filename).parts
+            if len(parts) > MAX_SKILL_PATH_DEPTH:
+                raise HTTPException(status_code=422, detail="Skill package path is too deep")
+            if item.file_size > MAX_SKILL_MEMBER_BYTES:
+                raise HTTPException(status_code=422, detail="Skill package member is too large")
+            if item.compress_size and item.file_size / item.compress_size > 100:
+                raise HTTPException(
+                    status_code=422, detail="Skill package compression ratio is unsafe"
+                )
+            # ZIP external attributes identify Unix symlinks. Do not materialize them.
+            if (item.external_attr >> 16) & 0o170000 == 0o120000:
+                raise HTTPException(
+                    status_code=422, detail="Symlinks are not allowed in skill packages"
+                )
+            total_size += item.file_size
+        if total_size > MAX_SKILL_UNCOMPRESSED_BYTES:
+            raise HTTPException(
+                status_code=422, detail="Skill package expands beyond the allowed size"
+            )
         if not any(Path(item.filename).name == "SKILL.md" for item in members):
             raise HTTPException(status_code=422, detail="Skill package must contain SKILL.md")
     elif filename != "SKILL.md":

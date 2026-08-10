@@ -19,11 +19,17 @@ from langgraph.types import Command
 from agent_platform.application.agents.definitions import AgentDefinition
 from agent_platform.application.agents.provider import AgentProvider
 from agent_platform.application.agents.runtime_types import ResolvedAgent
+from agent_platform.application.conversation.failed_turn_store import FailedTurnStore
+from agent_platform.application.conversation.interrupt_store import InterruptStore
+from agent_platform.application.conversation.run_store import AgentRunStore
 from agent_platform.core.config import Settings
+from agent_platform.core.errors import AgentDefinitionNotFoundError
 from agent_platform.domain.models import (
     ActiveRun,
     AgentEvent,
     PendingTurn,
+    RunDispatchRequest,
+    RunStatus,
     SteeringCommand,
     SteeringMode,
     utc_now_iso,
@@ -40,6 +46,7 @@ from agent_platform.runtime.streaming import normalize_stream_item
 
 logger = logging.getLogger(__name__)
 RunnableConfig = dict[str, Any]
+EXTERNAL_DISPATCH_OWNER = "external-dispatch"
 
 
 @dataclass(slots=True)
@@ -67,16 +74,26 @@ class WorkerRuntime:
         repository: RedisRunRepository,
         event_store: RedisEventStore,
         settings: Settings,
+        run_store: AgentRunStore | None = None,
+        interrupt_store: InterruptStore | None = None,
+        failed_turn_store: FailedTurnStore | None = None,
     ) -> None:
         self._agent_provider = agent_provider
         self._repository = repository
         self._event_store = event_store
         self._settings = settings
+        self._run_store = run_store
+        self._interrupt_store = interrupt_store
+        self._failed_turn_store = failed_turn_store
         self.owner_id = f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
         self._executions: dict[str, LocalExecution] = {}
         self._registry_lock = asyncio.Lock()
         self._background_tasks: list[asyncio.Task[None]] = []
         self._stopping = asyncio.Event()
+
+    @property
+    def _dispatches_externally(self) -> bool:
+        return self._settings.worker_mode == "external" and self._settings.runtime_role == "api"
 
     async def start(self) -> None:
         await self._repository.set_worker_heartbeat(
@@ -86,6 +103,14 @@ class WorkerRuntime:
             asyncio.create_task(self._heartbeat_loop(), name=f"heartbeat:{self.owner_id}"),
             asyncio.create_task(self._command_loop(), name=f"commands:{self.owner_id}"),
         ]
+        if self._settings.worker_mode == "external" and self._settings.runtime_role == "worker":
+            self._background_tasks.append(
+                asyncio.create_task(self._run_dispatch_loop(), name=f"run-dispatch:{self.owner_id}")
+            )
+        if self._run_store is not None:
+            self._background_tasks.append(
+                asyncio.create_task(self._recovery_loop(), name=f"recovery:{self.owner_id}")
+            )
 
     async def stop(self) -> None:
         self._stopping.set()
@@ -99,12 +124,30 @@ class WorkerRuntime:
             task.cancel()
         await asyncio.gather(*execution_tasks, *self._background_tasks, return_exceptions=True)
 
+    def health(self) -> dict[str, object]:
+        tasks = {
+            task.get_name(): {
+                "done": task.done(),
+                "failed": task.done() and not task.cancelled() and task.exception() is not None,
+            }
+            for task in self._background_tasks
+        }
+        return {
+            "owner_id": self.owner_id,
+            "stopping": self._stopping.is_set(),
+            "executions": len(self._executions),
+            "background_tasks": tasks,
+        }
+
     async def start_thread(
         self,
         *,
         thread_id: str,
         turn: PendingTurn,
+        run_id: str | None = None,
     ) -> str:
+        if self._dispatches_externally:
+            return await self._dispatch_thread(thread_id=thread_id, turn=turn, run_id=run_id)
         async with self._registry_lock:
             existing = self._executions.get(thread_id)
             if existing and existing.task and not existing.task.done():
@@ -117,7 +160,7 @@ class WorkerRuntime:
             base_config = await self._ensure_base_config(
                 resolved.graph, checkpoint_thread_id, resolved.definition
             )
-            run_id = str(uuid4())
+            run_id = run_id or str(uuid4())
             execution = LocalExecution(
                 thread_id=thread_id,
                 checkpoint_thread_id=checkpoint_thread_id,
@@ -125,7 +168,7 @@ class WorkerRuntime:
                 current_base_config=base_config,
                 resolved_agent=resolved,
             )
-            await self._set_active(execution=execution, run_id=run_id, status="starting")
+            await self._set_active(execution=execution, run_id=run_id, status=RunStatus.STARTING)
             task = asyncio.create_task(
                 self._run_loop(
                     execution=execution,
@@ -139,6 +182,81 @@ class WorkerRuntime:
             execution.task = task
             self._executions[thread_id] = execution
             return run_id
+
+    async def _dispatch_thread(
+        self, *, thread_id: str, turn: PendingTurn, run_id: str | None
+    ) -> str:
+        resolved = await self._agent_provider.get(turn.agent_id, turn.agent_version)
+        dispatched_run_id = run_id or str(uuid4())
+        checkpoint_thread_id = self._checkpoint_thread_id(
+            thread_id, resolved.definition.agent_id, resolved.definition.version
+        )
+        active = ActiveRun(
+            thread_id=thread_id,
+            checkpoint_thread_id=checkpoint_thread_id,
+            run_id=dispatched_run_id,
+            owner_id=EXTERNAL_DISPATCH_OWNER,
+            agent_id=resolved.definition.agent_id,
+            agent_version=resolved.definition.version,
+            status=RunStatus.STARTING,
+            started_at=utc_now_iso(),
+        )
+        await self._repository.set_active(active)
+        if self._run_store is not None:
+            await self._run_store.create(active)
+        await self._repository.enqueue_run_request(
+            RunDispatchRequest(run_id=dispatched_run_id, thread_id=thread_id, turn=turn)
+        )
+        await self._publish(
+            thread_id,
+            dispatched_run_id,
+            "run_queued",
+            {"owner_id": EXTERNAL_DISPATCH_OWNER, "client_message_id": turn.client_message_id},
+        )
+        return dispatched_run_id
+
+    async def _run_dispatch_loop(self) -> None:
+        await self._repository.ensure_run_consumer_group()
+        while not self._stopping.is_set():
+            try:
+                claimed = await self._repository.claim_expired_run_requests(
+                    consumer=self.owner_id,
+                    min_idle_ms=self._settings.worker_ttl_seconds * 1_000,
+                )
+                requests = claimed or await self._repository.read_run_requests(
+                    consumer=self.owner_id,
+                    block_ms=self._settings.command_block_ms,
+                )
+                for stream_id, request in requests:
+                    try:
+                        await self._start_dispatched_run(request)
+                    except Exception as exc:
+                        await self._fail_dispatched_run(request, exc)
+                    finally:
+                        # The terminal failure is recorded before ACK. Retrying an
+                        # invalid dispatch forever would otherwise pin the
+                        # consumer group's pending-entry list indefinitely.
+                        await self._repository.ack_run_request(stream_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Run dispatch loop failed")
+                await asyncio.sleep(1.0)
+
+    async def _start_dispatched_run(self, request: RunDispatchRequest) -> None:
+        """Wait briefly for a dynamic-definition revision to reach this worker."""
+        for attempt in range(10):
+            try:
+                await self.start_thread(
+                    thread_id=request.thread_id,
+                    turn=request.turn,
+                    run_id=request.run_id,
+                )
+                return
+            except AgentDefinitionNotFoundError:
+                if attempt == 9:
+                    raise
+                await asyncio.sleep(0.5)
 
     async def _run_loop(
         self,
@@ -162,7 +280,9 @@ class WorkerRuntime:
                 execution.drain_requested = False
                 self._drain_stale_commands(execution)
 
-                await self._set_active(execution=execution, run_id=current_run_id, status="running")
+                await self._set_active(
+                    execution=execution, run_id=current_run_id, status=RunStatus.RUNNING
+                )
                 await self._publish(
                     execution.thread_id,
                     current_run_id,
@@ -201,6 +321,8 @@ class WorkerRuntime:
                     return
 
                 if outcome == "completed":
+                    await self._clear_failed_turn(execution.thread_id)
+                    await self._repository.set_queue_status(execution.thread_id, "idle")
                     pending = await self._dequeue_or_mark_idle(
                         thread_id=execution.thread_id, run_id=current_run_id
                     )
@@ -223,6 +345,25 @@ class WorkerRuntime:
                         {
                             "code": "DRAIN_WITHOUT_COMMAND",
                             "message": "The run drained but no steering command was available.",
+                        },
+                    )
+                await self._record_failed_turn(
+                    thread_id=execution.thread_id,
+                    run_id=current_run_id,
+                    turn=current_turn,
+                )
+                await self._repository.set_queue_status(execution.thread_id, "blocked")
+                if await self._repository.pending_count(execution.thread_id):
+                    await self._repository.set_queue_status(execution.thread_id, "blocked")
+                    await self._publish(
+                        execution.thread_id,
+                        current_run_id,
+                        "queue_blocked",
+                        {
+                            "reason": "run_failed",
+                            "queued_messages": await self._repository.pending_count(
+                                execution.thread_id
+                            ),
                         },
                     )
                 return
@@ -284,8 +425,16 @@ class WorkerRuntime:
                         await self._repository.update_active_status(
                             thread_id=execution.thread_id,
                             run_id=run_id,
-                            status="interrupted",
+                            status=RunStatus.INTERRUPTED,
                         )
+                        if self._run_store is not None:
+                            await self._run_store.update_status(run_id, RunStatus.INTERRUPTED)
+                        if self._interrupt_store is not None:
+                            await self._interrupt_store.create(
+                                thread_id=execution.thread_id,
+                                run_id=run_id,
+                                value=json_safe(interrupt_value),
+                            )
                         await self._publish(
                             execution.thread_id,
                             run_id,
@@ -297,17 +446,23 @@ class WorkerRuntime:
                     await self._publish(execution.thread_id, run_id, event_type, payload)
 
             outcome = "completed"
+            if self._run_store is not None:
+                await self._run_store.update_status(run_id, RunStatus.COMPLETED)
             await self._publish(execution.thread_id, run_id, "run_completed", {})
             return outcome
         except GraphDrained as exc:
             outcome = "drained"
             await self._repository.update_active_status(
-                thread_id=execution.thread_id, run_id=run_id, status="drained"
+                thread_id=execution.thread_id, run_id=run_id, status=RunStatus.DRAINED
             )
+            if self._run_store is not None:
+                await self._run_store.update_status(run_id, RunStatus.DRAINED)
             await self._publish(execution.thread_id, run_id, "run_drained", {"reason": exc.reason})
             return outcome
         except asyncio.CancelledError:
             outcome = "cancelled"
+            if self._run_store is not None:
+                await self._run_store.update_status(run_id, RunStatus.CANCELLED)
             raise
         except Exception as exc:
             logger.exception(
@@ -327,6 +482,10 @@ class WorkerRuntime:
                 "run_failed",
                 {"error_type": type(exc).__name__, "message": str(exc)},
             )
+            if self._run_store is not None:
+                await self._run_store.update_status(
+                    run_id, RunStatus.FAILED, failure_detail=str(exc)
+                )
             return outcome
         finally:
             ACTIVE_AGENT_RUNS.dec()
@@ -334,6 +493,67 @@ class WorkerRuntime:
             AGENT_RUN_DURATION.labels(agent_id=agent_id, outcome=outcome).observe(
                 time.perf_counter() - started_at
             )
+
+    async def _fail_dispatched_run(self, request: RunDispatchRequest, exc: Exception) -> None:
+        """Turn a dispatch/setup error into an observable terminal run state."""
+        logger.exception("External run dispatch failed", exc_info=exc)
+        await self._repository.set_queue_status(request.thread_id, "blocked")
+        await self._repository.clear_active_if_run(
+            thread_id=request.thread_id,
+            run_id=request.run_id,
+        )
+        if self._run_store is not None:
+            await self._run_store.update_status(
+                request.run_id,
+                RunStatus.FAILED,
+                failure_detail=str(exc),
+            )
+        await self._record_failed_turn(
+            thread_id=request.thread_id,
+            run_id=request.run_id,
+            turn=request.turn,
+            failure_code=type(exc).__name__,
+            failure_detail=str(exc),
+        )
+        await self._publish(
+            request.thread_id,
+            request.run_id,
+            "run_failed",
+            {"error_type": type(exc).__name__, "message": str(exc), "stage": "dispatch"},
+        )
+        await self._publish(
+            request.thread_id,
+            request.run_id,
+            "queue_blocked",
+            {
+                "reason": "dispatch_failed",
+                "queued_messages": await self._repository.pending_count(request.thread_id),
+            },
+        )
+
+    async def _record_failed_turn(
+        self,
+        *,
+        thread_id: str,
+        run_id: str,
+        turn: PendingTurn,
+        failure_code: str | None = None,
+        failure_detail: str | None = None,
+    ) -> None:
+        await self._repository.set_failed_turn(thread_id, turn)
+        if self._failed_turn_store is not None:
+            await self._failed_turn_store.record(
+                thread_id=thread_id,
+                run_id=run_id,
+                turn=turn,
+                failure_code=failure_code,
+                failure_detail=failure_detail,
+            )
+
+    async def _clear_failed_turn(self, thread_id: str) -> None:
+        await self._repository.clear_failed_turn(thread_id)
+        if self._failed_turn_store is not None:
+            await self._failed_turn_store.clear(thread_id=thread_id)
 
     async def _apply_command(
         self,
@@ -496,6 +716,31 @@ class WorkerRuntime:
             await self._repository.set_worker_heartbeat(
                 self.owner_id, self._settings.worker_ttl_seconds
             )
+            if self._run_store is not None:
+                async with self._registry_lock:
+                    run_ids = [
+                        execution.current_run_id
+                        for execution in self._executions.values()
+                        if execution.task is not None and not execution.task.done()
+                    ]
+                await self._run_store.touch(self.owner_id, run_ids)
+            await asyncio.sleep(self._settings.worker_heartbeat_seconds)
+
+    async def _recovery_loop(self) -> None:
+        assert self._run_store is not None
+        while not self._stopping.is_set():
+            try:
+                orphaned = await self._run_store.mark_expired_orphans(
+                    lease_seconds=self._settings.worker_ttl_seconds
+                )
+                if orphaned:
+                    logger.warning(
+                        "Marked expired agent runs as orphaned", extra={"count": orphaned}
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Worker recovery loop failed")
             await asyncio.sleep(self._settings.worker_heartbeat_seconds)
 
     async def _ensure_base_config(
@@ -520,7 +765,9 @@ class WorkerRuntime:
             initial_state["files"] = files
         return await graph.aupdate_state(bare, initial_state)
 
-    async def _set_active(self, *, execution: LocalExecution, run_id: str, status: str) -> None:
+    async def _set_active(
+        self, *, execution: LocalExecution, run_id: str, status: RunStatus
+    ) -> None:
         definition = execution.resolved_agent.definition
         await self._repository.set_active(
             ActiveRun(
@@ -534,6 +781,22 @@ class WorkerRuntime:
                 started_at=utc_now_iso(),
             )
         )
+        if self._run_store is not None:
+            if status == RunStatus.STARTING:
+                await self._run_store.create(
+                    ActiveRun(
+                        thread_id=execution.thread_id,
+                        checkpoint_thread_id=execution.checkpoint_thread_id,
+                        run_id=run_id,
+                        owner_id=self.owner_id,
+                        agent_id=definition.agent_id,
+                        agent_version=definition.version,
+                        status=status,
+                        started_at=utc_now_iso(),
+                    )
+                )
+            else:
+                await self._run_store.update_status(run_id, status)
 
     async def _publish(
         self, thread_id: str, run_id: str | None, event_type: str, payload: dict[str, Any]

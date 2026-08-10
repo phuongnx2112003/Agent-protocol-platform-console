@@ -50,7 +50,13 @@ from agent_platform.application.agents.tool_catalog import ManagedToolCatalogSer
 from agent_platform.application.agents.tools import ToolRegistry
 from agent_platform.application.agents.validation import AgentDefinitionValidator
 from agent_platform.application.conversation.coordinator import ConversationCoordinator
+from agent_platform.application.conversation.failed_turn_store import FailedTurnStore
+from agent_platform.application.conversation.interrupt_store import InterruptStore
+from agent_platform.application.conversation.message_store import ConversationMessageStore
+from agent_platform.application.conversation.outbox_dispatcher import ConversationOutboxDispatcher
 from agent_platform.application.conversation.policy import MessagePolicyResolver
+from agent_platform.application.conversation.run_store import AgentRunStore
+from agent_platform.application.conversation.thread_access import ThreadAccessService
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.core.config import get_settings
 from agent_platform.infrastructure.redis.event_store import RedisEventStore
@@ -170,12 +176,16 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             window_seconds=settings.login_rate_limit_window_seconds,
         )
         await identity_service.ensure_system_roles()
-        await identity_service.bootstrap_admin(
-            username=settings.bootstrap_admin_username,
-            password=settings.bootstrap_admin_password,
-            email=settings.bootstrap_admin_email,
-            display_name=settings.bootstrap_admin_display_name,
-        )
+        # A worker does not serve identities.  Keeping bootstrap work in the API
+        # role prevents two separately deployed processes from racing to create
+        # the initial administrator at startup.
+        if settings.runtime_role != "worker":
+            await identity_service.bootstrap_admin(
+                username=settings.bootstrap_admin_username,
+                password=settings.bootstrap_admin_password,
+                email=settings.bootstrap_admin_email,
+                display_name=settings.bootstrap_admin_display_name,
+            )
         oidc_verifier = None
         if settings.auth_mode in {"oidc", "hybrid"}:
             oidc_verifier = OIDCVerifier(
@@ -223,7 +233,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         tool_catalog = ManagedToolCatalogService(
             sessions=security_database.sessions,
             registry=tool_registry,
-            encryption_secret=settings.jwt_secret_key,
+            encryption_secret=settings.data_encryption_key or settings.jwt_secret_key,
             runner_socket=settings.python_tool_runner_socket,
         )
         await tool_catalog.refresh_registry()
@@ -238,7 +248,10 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         middleware_registry.register("pii", create_pii_middleware)
         middleware_registry.register("human_in_the_loop", create_human_in_the_loop_middleware)
 
-        mcp_registry = MCPServerRegistry(settings.mcp_servers_file)
+        mcp_registry = MCPServerRegistry(
+            settings.mcp_servers_file,
+            filesystem_enabled=settings.mcp_filesystem_enabled,
+        )
         await mcp_registry.load()
         mcp_tool_provider = MCPToolProvider(mcp_registry)
 
@@ -246,7 +259,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         model_catalog = ModelCatalogService(
             sessions=security_database.sessions,
             registry=models,
-            encryption_secret=settings.jwt_secret_key,
+            encryption_secret=settings.data_encryption_key or settings.jwt_secret_key,
         )
         await model_catalog.refresh_registry()
 
@@ -333,11 +346,19 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             a2a_remotes=a2a_remotes,
             audit=audit_service,
         )
+        thread_access = ThreadAccessService(security_database.sessions)
+        message_store = ConversationMessageStore(security_database.sessions)
+        run_store = AgentRunStore(security_database.sessions)
+        interrupt_store = InterruptStore(security_database.sessions)
+        failed_turn_store = FailedTurnStore(security_database.sessions)
         worker = WorkerRuntime(
             agent_provider=agent_provider,
             repository=repository,
             event_store=event_store,
             settings=settings,
+            run_store=run_store,
+            interrupt_store=interrupt_store,
+            failed_turn_store=failed_turn_store,
         )
         coordinator = ConversationCoordinator(
             repository=repository,
@@ -346,6 +367,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             agent_provider=agent_provider,
             policy=MessagePolicyResolver(),
             settings=settings,
+            failed_turn_store=failed_turn_store,
         )
         container = ApplicationContainer(
             settings=settings,
@@ -371,6 +393,10 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             definition_validator=validator,
             config_admin=config_admin,
             coordinator=coordinator,
+            thread_access=thread_access,
+            message_store=message_store,
+            run_store=run_store,
+            interrupt_store=interrupt_store,
             worker=worker,
             a2ui_service=a2ui_service,
             a2ui_catalogs=a2ui_catalogs,
@@ -383,7 +409,8 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             login_rate_limiter=login_rate_limiter,
             oidc_verifier=oidc_verifier,
         )
-        await worker.start()
+        if settings.worker_mode == "embedded" or settings.runtime_role == "worker":
+            await worker.start()
         app.state.container = container
 
         async def watch_configuration_revision() -> None:
@@ -396,15 +423,38 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             watch_configuration_revision(),
             name="agent-config-revision-watcher",
         )
+        outbox_stopping = asyncio.Event()
+        outbox_task = None
+        if settings.runtime_role != "worker":
+            outbox_dispatcher = ConversationOutboxDispatcher(
+                message_store=message_store,
+                coordinator=coordinator,
+                event_store=event_store,
+            )
+            outbox_task = asyncio.create_task(
+                outbox_dispatcher.run(outbox_stopping),
+                name="conversation-outbox-dispatcher",
+            )
         try:
             yield
         finally:
             config_watch_task.cancel()
-            await asyncio.gather(config_watch_task, return_exceptions=True)
+            outbox_stopping.set()
+            if outbox_task is not None:
+                outbox_task.cancel()
+            await asyncio.gather(
+                config_watch_task,
+                *([outbox_task] if outbox_task is not None else []),
+                return_exceptions=True,
+            )
     finally:
         container = getattr(app.state, "container", None)
         if container is not None:
-            await container.worker.stop()
+            if (
+                container.settings.worker_mode == "embedded"
+                or container.settings.runtime_role == "worker"
+            ):
+                await container.worker.stop()
         a2a_resources = getattr(app.state, "a2a_resources", None)
         if a2a_resources is not None and a2a_resources.database_engine is not None:
             await a2a_resources.database_engine.dispose()

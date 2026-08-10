@@ -9,6 +9,14 @@ def pending_turns_key(thread_id: str) -> str:
     return f"agent:thread:{thread_id}:pending_turns"
 
 
+def queue_status_key(thread_id: str) -> str:
+    return f"agent:thread:{thread_id}:queue_status"
+
+
+def failed_turn_key(thread_id: str) -> str:
+    return f"agent:thread:{thread_id}:failed_turn"
+
+
 def thread_agent_binding_key(thread_id: str) -> str:
     return f"agent:thread:{thread_id}:agent_binding"
 
@@ -27,6 +35,10 @@ def worker_commands_key(owner_id: str) -> str:
 
 def worker_heartbeat_key(owner_id: str) -> str:
     return f"agent:worker:{owner_id}:heartbeat"
+
+
+RUN_REQUESTS_STREAM_KEY = "agent:runs:requested"
+RUN_REQUESTS_GROUP = "agent-workers"
 
 
 CHECKPOINTER_SETUP_LOCK_KEY = "agent:checkpointer:setup_lock"

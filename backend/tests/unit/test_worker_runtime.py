@@ -95,6 +95,7 @@ class FakeRepository:
     def __init__(self) -> None:
         self.active: dict[str, ActiveRun] = {}
         self.pending: dict[str, deque[PendingTurn]] = {}
+        self.queue_status: dict[str, str] = {}
 
     async def set_active(self, active: ActiveRun) -> None:
         self.active[active.thread_id] = active
@@ -125,6 +126,15 @@ class FakeRepository:
     async def dequeue_turn(self, thread_id: str) -> PendingTurn | None:
         queue = self.pending.setdefault(thread_id, deque())
         return queue.popleft() if queue else None
+
+    async def pending_count(self, thread_id: str) -> int:
+        return len(self.pending.get(thread_id, ()))
+
+    async def get_queue_status(self, thread_id: str) -> str:
+        return self.queue_status.get(thread_id, "idle")
+
+    async def set_queue_status(self, thread_id: str, status: str) -> None:
+        self.queue_status[thread_id] = status
 
     async def set_worker_heartbeat(self, owner_id: str, ttl_seconds: int) -> None:
         return None

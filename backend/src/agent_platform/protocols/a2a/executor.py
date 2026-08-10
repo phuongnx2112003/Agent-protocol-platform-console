@@ -17,9 +17,11 @@ from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
 from a2a.types import TaskState
 
+from agent_platform.application.conversation.submission import submit_idempotent
 from agent_platform.bootstrap.container import ApplicationContainer
 from agent_platform.domain.models import MessageMode, MessageRequest
 from agent_platform.protocols.a2ui.models import A2UI_MIME_TYPE
+from agent_platform.security.models import Permission, Principal
 
 
 class PlatformAgentExecutor(AgentExecutor):
@@ -65,9 +67,27 @@ class PlatformAgentExecutor(AgentExecutor):
 
         container = self._container_getter()
         thread_id = task.context_id or task.id
+        a2a_principal = Principal(
+            user_id=f"a2a:{thread_id}",
+            username="a2a-client",
+            display_name="A2A client",
+            role="a2a",
+            permissions=frozenset({Permission.PLAYGROUND_USE}),
+            auth_source="a2a",
+        )
+        if await container.thread_access.get(thread_id) is None:
+            await container.thread_access.create(
+                principal=a2a_principal,
+                agent_id=self._default_agent_id,
+                agent_version=(
+                    await container.agent_provider.get(self._default_agent_id, None)
+                ).definition.version,
+                thread_id=thread_id,
+            )
+        await container.thread_access.require_write(thread_id, a2a_principal)
         client_message_id = str(getattr(context.message, "message_id", None) or uuid4())
         cursor = await container.event_store.latest_id(thread_id)
-        await container.coordinator.submit(
+        await submit_idempotent(
             thread_id=thread_id,
             request=MessageRequest(
                 content=query,
@@ -75,6 +95,9 @@ class PlatformAgentExecutor(AgentExecutor):
                 agent_id=self._default_agent_id,
                 client_message_id=client_message_id,
             ),
+            coordinator=container.coordinator,
+            message_store=container.message_store,
+            event_store=container.event_store,
         )
 
         try:

@@ -16,8 +16,15 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="agent-protocol-platform", alias="APP_NAME")
+    environment: str = Field(
+        default="development", alias="ENVIRONMENT", pattern="^(development|staging|production)$"
+    )
     app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT", ge=1, le=65535)
+    worker_mode: str = Field(
+        default="embedded", alias="WORKER_MODE", pattern="^(embedded|external)$"
+    )
+    runtime_role: str = Field(default="api", alias="RUNTIME_ROLE", pattern="^(api|worker)$")
     public_base_url: str = Field(default="http://localhost:8000", alias="PUBLIC_BASE_URL")
     cors_origins: list[str] = Field(default_factory=list, alias="CORS_ORIGINS")
 
@@ -28,6 +35,7 @@ class Settings(BaseSettings):
         alias="JWT_SECRET_KEY",
         min_length=32,
     )
+    data_encryption_key: str | None = Field(default=None, alias="DATA_ENCRYPTION_KEY")
     python_tool_runner_socket: str = "/var/run/agent-tools/runner.sock"
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_issuer: str = Field(default="agent-protocol-platform", alias="JWT_ISSUER")
@@ -98,6 +106,7 @@ class Settings(BaseSettings):
     mcp_servers_file: Path = Field(
         default=Path("configs/mcp-servers.json"), alias="MCP_SERVERS_FILE"
     )
+    mcp_filesystem_enabled: bool = Field(default=False, alias="MCP_FILESYSTEM_ENABLED")
     agent_assets_root: Path = Field(default=Path("."), alias="AGENT_ASSETS_ROOT")
     default_agent_id: str = Field(default="default", alias="DEFAULT_AGENT_ID")
 
@@ -207,6 +216,23 @@ class Settings(BaseSettings):
             raise ValueError("A2A_AUTH_MODE=bearer requires A2A_BEARER_TOKENS")
         if self.allow_legacy_admin_key and not self.admin_api_key:
             raise ValueError("ALLOW_LEGACY_ADMIN_KEY=true requires ADMIN_API_KEY")
+        if self.environment == "production":
+            unsafe_defaults = []
+            if self.jwt_secret_key == "change-this-development-secret-with-at-least-32-characters":
+                unsafe_defaults.append("JWT_SECRET_KEY")
+            if not self.data_encryption_key or len(self.data_encryption_key) < 32:
+                unsafe_defaults.append("DATA_ENCRYPTION_KEY")
+            if not self.refresh_cookie_secure:
+                unsafe_defaults.append("REFRESH_COOKIE_SECURE=true")
+            if self.a2a_enabled and self.a2a_auth_mode == "none":
+                unsafe_defaults.append("A2A_AUTH_MODE=bearer")
+            if "localhost" in self.public_base_url or self.public_base_url.startswith("http://"):
+                unsafe_defaults.append("PUBLIC_BASE_URL=https://...")
+            if unsafe_defaults:
+                raise ValueError(
+                    "Production configuration is unsafe; configure: "
+                    + ", ".join(unsafe_defaults)
+                )
         return self
 
 

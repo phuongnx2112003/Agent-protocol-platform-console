@@ -6,10 +6,20 @@ from contextlib import asynccontextmanager
 
 from redis.asyncio import Redis
 
-from agent_platform.domain.models import ActiveRun, AgentRef, PendingTurn, SteeringCommand
+from agent_platform.domain.models import (
+    ActiveRun,
+    AgentRef,
+    PendingTurn,
+    RunDispatchRequest,
+    SteeringCommand,
+)
 from agent_platform.infrastructure.redis.keys import (
+    RUN_REQUESTS_GROUP,
+    RUN_REQUESTS_STREAM_KEY,
     active_run_key,
+    failed_turn_key,
     pending_turns_key,
+    queue_status_key,
     thread_agent_binding_key,
     thread_start_lock_key,
     worker_commands_key,
@@ -79,11 +89,30 @@ class RedisRunRepository:
     async def clear_pending_turns(self, thread_id: str) -> None:
         await self._redis.delete(pending_turns_key(thread_id))
 
+    async def set_failed_turn(self, thread_id: str, turn: PendingTurn) -> None:
+        await self._redis.set(failed_turn_key(thread_id), turn.model_dump_json())
+
+    async def get_failed_turn(self, thread_id: str) -> PendingTurn | None:
+        raw = await self._redis.get(failed_turn_key(thread_id))
+        return PendingTurn.model_validate_json(raw) if raw else None
+
+    async def clear_failed_turn(self, thread_id: str) -> None:
+        await self._redis.delete(failed_turn_key(thread_id))
+
+    async def get_queue_status(self, thread_id: str) -> str:
+        value = await self._redis.get(queue_status_key(thread_id))
+        return (value.decode() if isinstance(value, bytes) else str(value)) if value else "idle"
+
+    async def set_queue_status(self, thread_id: str, status: str) -> None:
+        await self._redis.set(queue_status_key(thread_id), status)
+
     async def delete_thread(self, thread_id: str) -> None:
         """Remove Redis-side state for a conversation thread."""
         await self._redis.delete(
             active_run_key(thread_id),
             pending_turns_key(thread_id),
+            queue_status_key(thread_id),
+            failed_turn_key(thread_id),
             thread_agent_binding_key(thread_id),
             thread_start_lock_key(thread_id),
         )
@@ -96,6 +125,65 @@ class RedisRunRepository:
             approximate=True,
         )
         return str(value)
+
+    async def enqueue_run_request(self, request: RunDispatchRequest) -> str:
+        value = await self._redis.xadd(
+            RUN_REQUESTS_STREAM_KEY,
+            {"request": request.model_dump_json()},
+            maxlen=100_000,
+            approximate=True,
+        )
+        return str(value)
+
+    async def ensure_run_consumer_group(self) -> None:
+        try:
+            await self._redis.xgroup_create(
+                RUN_REQUESTS_STREAM_KEY,
+                RUN_REQUESTS_GROUP,
+                id="0-0",
+                mkstream=True,
+            )
+        except Exception as exc:
+            if "BUSYGROUP" not in str(exc):
+                raise
+
+    async def read_run_requests(
+        self, *, consumer: str, block_ms: int
+    ) -> list[tuple[str, RunDispatchRequest]]:
+        records = await self._redis.xreadgroup(
+            RUN_REQUESTS_GROUP,
+            consumer,
+            streams={RUN_REQUESTS_STREAM_KEY: ">"},
+            count=10,
+            block=block_ms,
+        )
+        result: list[tuple[str, RunDispatchRequest]] = []
+        for _, entries in records:
+            for stream_id, fields in entries:
+                result.append(
+                    (str(stream_id), RunDispatchRequest.model_validate_json(fields["request"]))
+                )
+        return result
+
+    async def claim_expired_run_requests(
+        self, *, consumer: str, min_idle_ms: int
+    ) -> list[tuple[str, RunDispatchRequest]]:
+        claimed = await self._redis.xautoclaim(
+            RUN_REQUESTS_STREAM_KEY,
+            RUN_REQUESTS_GROUP,
+            consumer,
+            min_idle_ms,
+            "0-0",
+            count=10,
+        )
+        entries = claimed[1]
+        return [
+            (str(stream_id), RunDispatchRequest.model_validate_json(fields["request"]))
+            for stream_id, fields in entries
+        ]
+
+    async def ack_run_request(self, stream_id: str) -> None:
+        await self._redis.xack(RUN_REQUESTS_STREAM_KEY, RUN_REQUESTS_GROUP, stream_id)
 
     async def read_commands(
         self, *, owner_id: str, last_id: str, block_ms: int

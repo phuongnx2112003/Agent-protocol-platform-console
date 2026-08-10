@@ -48,7 +48,7 @@ jobs:
         run: |
           set -e
           docker compose -f docker-compose.integration.yml up --build -d \
-            redis-test postgres-test fake-llm migrate-test api-test
+            redis-test postgres-test fake-llm migrate-test api-test worker-test
           docker compose -f docker-compose.integration.yml run --rm integration-tests
       - name: Print service logs on failure
         if: failure()

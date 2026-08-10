@@ -5,7 +5,10 @@ from pydantic import ValidationError
 
 from agent_platform.protocols.a2ui.catalog import A2UICatalogRegistry
 from agent_platform.protocols.a2ui.models import A2UIActionEnvelope, A2UIMessage
-from agent_platform.protocols.a2ui.tool import _normalize_legacy_messages
+from agent_platform.protocols.a2ui.tool import (
+    _normalize_legacy_messages,
+    _normalize_operation_envelopes,
+)
 
 
 def test_create_surface_is_valid() -> None:
@@ -164,3 +167,34 @@ def test_legacy_render_payload_is_normalized_to_safe_basic_components() -> None:
     assert update is not None
     assert [item.component for item in update.components] == ["Card", "Text"]
     assert "Coding: Ready" in str(update.components[1].model_extra["text"])
+
+
+def test_common_operation_envelope_and_component_props_are_normalized() -> None:
+    normalized = _normalize_operation_envelopes(
+        [
+            {
+                "version": "v0.9.1",
+                "createSurface": {"surfaceId": "login_form", "catalogId": "basic-v1"},
+            },
+            {
+                "version": "v0.9.1",
+                "operation": "updateComponents",
+                "surfaceId": "login_form",
+                "components": [
+                    {
+                        "id": "submit",
+                        "component": "Button",
+                        "props": {"text": "Đăng nhập", "action": "submit_login"},
+                    }
+                ],
+            },
+        ]
+    )
+
+    messages = [A2UIMessage.model_validate(item) for item in normalized]
+    update = messages[1].updateComponents
+    assert update is not None
+    assert messages[1].operation == "updateComponents"
+    assert update.surfaceId == "login_form"
+    assert update.components[0].model_extra["label"] == "Đăng nhập"
+    assert update.components[0].model_extra["action"] == {"name": "submit_login"}

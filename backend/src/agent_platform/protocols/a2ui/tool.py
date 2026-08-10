@@ -26,6 +26,39 @@ def _legacy_text(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
+def _normalize_operation_envelopes(raw: list[Any]) -> list[Any]:
+    """Accept the common LLM ``operation`` envelope before schema validation.
+
+    A2UI v0.9.1 names the operation as a top-level key.  Some tool-capable
+    models instead produce ``{"operation": "updateComponents", ...}``.
+    This conversion is deliberately limited to the four known declarative
+    operations; all other values remain invalid and are rejected normally.
+    """
+    operations = {
+        "createSurface",
+        "updateComponents",
+        "updateDataModel",
+        "deleteSurface",
+    }
+    normalized: list[Any] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            normalized.append(item)
+            continue
+
+        operation = item.get("operation")
+        if operation not in operations or operation in item:
+            normalized.append(item)
+            continue
+
+        payload = {key: value for key, value in item.items() if key not in {"operation", "version"}}
+        normalized.append({
+            "version": item.get("version", "v0.9.1"),
+            str(operation): payload,
+        })
+    return normalized
+
+
 def _normalize_legacy_messages(raw: list[Any]) -> list[dict[str, Any]] | None:
     """Convert the simple legacy render shape into safe basic-v1 components."""
     if not raw or not all(isinstance(item, dict) for item in raw):
@@ -90,6 +123,9 @@ def create_emit_a2ui_tool(service: A2UIService):
         stored in the surface data model and submitted with Button actions.
         Put properties directly on each component and make `children` an array of
         component IDs. A nested `props.children` tree is accepted and normalized.
+        Do not use an `operation` field: `updateComponents` itself must be the
+        top-level key, e.g. {"version":"v0.9.1","updateComponents":
+        {"surfaceId":"result","components":[...]}}.
         When clarification is required, render choices instead of asking a plain-text
         question: use Select for one choice, Checkbox components for multiple choices,
         Input/Textarea for free text, and a Button action such as `submit_clarification`.
@@ -105,7 +141,9 @@ def create_emit_a2ui_tool(service: A2UIService):
         if not isinstance(raw, list):
             return "A2UI rejected: the root value must be a JSON array"
 
-        normalized_legacy = False
+        original_raw = raw
+        raw = _normalize_operation_envelopes(raw)
+        normalized_payload = raw != original_raw
         try:
             messages = [A2UIMessage.model_validate(item) for item in raw]
         except Exception:
@@ -118,7 +156,7 @@ def create_emit_a2ui_tool(service: A2UIService):
                     "at the top level."
                 )
             messages = [A2UIMessage.model_validate(item) for item in normalized]
-            normalized_legacy = True
+            normalized_payload = True
 
         metadata: dict[str, Any] = dict(config.get("metadata", {}))
         thread_id = metadata.get("external_thread_id")
@@ -131,7 +169,7 @@ def create_emit_a2ui_tool(service: A2UIService):
             run_id=str(run_id) if run_id else None,
             messages=messages,
         )
-        suffix = " Legacy render payload was normalized." if normalized_legacy else ""
+        suffix = " Non-canonical A2UI payload was normalized." if normalized_payload else ""
         return f"Published {len(event_ids)} A2UI message(s).{suffix}"
 
     return emit_a2ui
@@ -155,7 +193,9 @@ def create_request_user_input_tool(service: A2UIService):
         if not isinstance(raw, list):
             return "A2UI clarification rejected: the root value must be a JSON array"
 
-        normalized_legacy = False
+        original_raw = raw
+        raw = _normalize_operation_envelopes(raw)
+        normalized_payload = raw != original_raw
         try:
             messages = [A2UIMessage.model_validate(item) for item in raw]
         except Exception:
@@ -163,7 +203,7 @@ def create_request_user_input_tool(service: A2UIService):
             if normalized is None:
                 return "A2UI clarification rejected: invalid v0.9.1 operations"
             messages = [A2UIMessage.model_validate(item) for item in normalized]
-            normalized_legacy = True
+            normalized_payload = True
 
         metadata: dict[str, Any] = dict(config.get("metadata", {}))
         thread_id = metadata.get("external_thread_id")
@@ -192,7 +232,7 @@ def create_request_user_input_tool(service: A2UIService):
                 "run_id": str(run_id) if run_id else None,
             }
         )
-        suffix = " Legacy render payload was normalized." if normalized_legacy else ""
+        suffix = " Non-canonical A2UI payload was normalized." if normalized_payload else ""
         return f"Received user input: {json.dumps(resumed, ensure_ascii=False)}.{suffix}"
 
     return request_user_input

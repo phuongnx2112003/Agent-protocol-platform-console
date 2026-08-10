@@ -157,6 +157,107 @@ class AuditLogRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class ConversationThreadRecord(Base):
+    __tablename__ = "conversation_threads"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(String(128), index=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    agent_id: Mapped[str] = mapped_column(String(160))
+    agent_version: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="active", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ConversationMessageRecord(Base):
+    __tablename__ = "conversation_messages"
+    __table_args__ = (
+        UniqueConstraint(
+            "thread_id", "client_message_id", name="uq_conversation_message_client_id"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), index=True)
+    client_message_id: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)
+    mode_requested: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    acceptance_action: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    command_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    response_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    failure_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ConversationOutboxRecord(Base):
+    __tablename__ = "conversation_outbox"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FailedTurnRecord(Base):
+    __tablename__ = "failed_turns"
+    __table_args__ = (UniqueConstraint("thread_id", name="uq_failed_turn_thread"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    turn_data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    failure_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AgentRunRecord(Base):
+    __tablename__ = "agent_runs"
+
+    run_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_message_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    owner_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    checkpoint_thread_id: Mapped[str] = mapped_column(String(300))
+    agent_id: Mapped[str] = mapped_column(String(160))
+    agent_version: Mapped[int] = mapped_column(Integer)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    failure_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentInterruptRecord(Base):
+    __tablename__ = "agent_interrupts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), index=True)
+    run_id: Mapped[str] = mapped_column(String(200), index=True)
+    checkpoint_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    surface_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    action_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
 class LLMProviderRecord(Base):
     __tablename__ = "llm_providers"
 
@@ -229,6 +330,7 @@ class Principal(BaseModel):
     display_name: str
     role: str
     permissions: frozenset[Permission]
+    tenant_id: str | None = None
     auth_source: str = "local"
 
     def has(self, permission: Permission) -> bool:
@@ -249,7 +351,7 @@ class UserResponse(BaseModel):
 
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9_.-]+$")
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=6, max_length=256)
     email: EmailStr | None = None
     display_name: str = Field(min_length=1, max_length=200)
     role: str = Field(default=Role.VIEWER.value, pattern=r"^[a-z][a-z0-9_-]*$")
@@ -260,7 +362,7 @@ class UpdateUserRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     role: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]*$")
     is_active: bool | None = None
-    password: str | None = Field(default=None, min_length=12, max_length=256)
+    password: str | None = Field(default=None, min_length=6, max_length=256)
 
 
 class CreateRoleRequest(BaseModel):

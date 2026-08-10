@@ -37,6 +37,7 @@ class TokenService:
             "name": principal.display_name,
             "role": principal.role,
             "permissions": sorted(item.value for item in principal.permissions),
+            "tenant_id": principal.tenant_id,
             "type": "access",
             "jti": uuid4().hex,
             "iss": self._issuer,
@@ -97,6 +98,7 @@ class TokenService:
                 display_name=str(payload.get("name") or payload["username"]),
                 role=role,
                 permissions=permissions,
+                tenant_id=str(payload["tenant_id"]) if payload.get("tenant_id") else None,
                 auth_source="local",
             )
         except (KeyError, TypeError, ValueError) as exc:

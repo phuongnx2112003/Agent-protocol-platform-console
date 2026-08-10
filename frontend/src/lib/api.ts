@@ -109,40 +109,68 @@ export async function streamAuthenticated(
   signal: AbortSignal,
   onEvent: (event: { event: string; data: string; id?: string }) => void,
 ): Promise<void> {
-  const token = useAuthStore.getState().accessToken
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    credentials: 'include',
-    signal,
-  })
-  if (!response.ok || !response.body) {
-    const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body)
-  }
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let boundary = buffer.indexOf('\n\n')
-    while (boundary >= 0) {
-      const block = buffer.slice(0, boundary)
-      buffer = buffer.slice(boundary + 2)
-      const parsed = { event: 'message', data: '', id: undefined as string | undefined }
-      for (const line of block.split('\n')) {
-        if (line.startsWith('event:')) parsed.event = line.slice(6).trim()
-        if (line.startsWith('data:')) parsed.data += line.slice(5).trim()
-        if (line.startsWith('id:')) parsed.id = line.slice(3).trim()
-      }
-      if (parsed.data) onEvent(parsed)
-      boundary = buffer.indexOf('\n\n')
+  let lastEventId: string | undefined
+  let retryDelay = 500
+  while (!signal.aborted) {
+    const separator = path.includes('?') ? '&' : '?'
+    const cursor = lastEventId ? `${separator}last_event_id=${encodeURIComponent(lastEventId)}` : ''
+    const token = useAuthStore.getState().accessToken
+    const response = await fetch(`${API_BASE_URL}${path}${cursor}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+      signal,
+    })
+    if (response.status === 401 && await refreshSession()) continue
+    if (!response.ok || !response.body) {
+      const body = await response.json().catch(() => null)
+      throw new ApiError(response.status, body)
     }
+    retryDelay = 500
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (!signal.aborted) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let boundary = buffer.indexOf('\n\n')
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        const parsed = { event: 'message', data: '', id: undefined as string | undefined }
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) parsed.event = line.slice(6).trim()
+          if (line.startsWith('data:')) parsed.data += line.slice(5).trim()
+          if (line.startsWith('id:')) parsed.id = line.slice(3).trim()
+        }
+        if (parsed.id) lastEventId = parsed.id
+        if (parsed.data) onEvent(parsed)
+        boundary = buffer.indexOf('\n\n')
+      }
+    }
+    if (signal.aborted) return
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(resolve, retryDelay)
+      signal.addEventListener('abort', () => {
+        window.clearTimeout(timer)
+        reject(new DOMException('Stream aborted', 'AbortError'))
+      }, { once: true })
+    })
+    retryDelay = Math.min(retryDelay * 2, 10_000)
   }
 }
 
 export const api = {
+  createThread: (payload: { agent_id?: string; agent_version?: number }) =>
+    request<{
+      thread_id: string
+      owner_user_id: string
+      tenant_id: string | null
+      agent: { agent_id: string; version: number }
+      status: string
+      created_at: string
+      updated_at: string
+    }>('/api/v1/threads', { method: 'POST', body: JSON.stringify(payload) }),
   login: (username: string, password: string) =>
     request<TokenResponse>(
       '/api/v1/auth/login',

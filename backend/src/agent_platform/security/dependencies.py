@@ -60,6 +60,7 @@ async def current_principal(
             display_name="Legacy Admin Key",
             role=Role.ADMIN.value,
             permissions=ROLE_PERMISSIONS[Role.ADMIN],
+            tenant_id=None,
             auth_source="legacy-key",
         )
     raise AuthenticationError("Bearer authentication is required")

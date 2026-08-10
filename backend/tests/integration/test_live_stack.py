@@ -152,9 +152,9 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
     assert forbidden.json()["error"]["code"] == "AUTH_FORBIDDEN"
 
     saved = client.put(
-        "/api/v1/admin/agents/integration-agent/1",
-        headers=auth(admin_token),
-        json={"definition": definition, "overwrite": False},
+            "/api/v1/admin/agents/integration-agent/1",
+            headers=auth(admin_token),
+            json={"definition": definition, "overwrite": True},
     )
     assert saved.status_code == 200, saved.text
 
@@ -281,8 +281,9 @@ def test_security_rbac_audit_metrics_and_agent_run(client: httpx.Client) -> None
         f"/api/v1/threads/{a2ui_thread}/history",
         headers=auth(admin_token),
     )
-    assert deleted_history.status_code == 200
-    assert deleted_history.json() == []
+    # Deleted threads are soft-deleted in PostgreSQL and must no longer be
+    # addressable through the conversation API.
+    assert deleted_history.status_code == 404
 
     deleted = client.delete(
         "/api/v1/admin/agents/integration-agent/1",

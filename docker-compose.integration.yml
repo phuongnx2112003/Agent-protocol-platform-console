@@ -57,6 +57,9 @@ services:
       CORS_ORIGINS: '["http://localhost:3000"]'
       AUTH_MODE: local
       JWT_SECRET_KEY: integration-jwt-secret-key-with-more-than-32-characters
+      DATA_ENCRYPTION_KEY: integration-data-encryption-key-with-more-than-32-characters
+      WORKER_MODE: external
+      RUNTIME_ROLE: api
       BOOTSTRAP_ADMIN_USERNAME: integration-admin
       BOOTSTRAP_ADMIN_PASSWORD: IntegrationAdminPassword123!
       BOOTSTRAP_ADMIN_EMAIL: integration-admin@example.com
@@ -84,6 +87,43 @@ services:
       interval: 3s
       timeout: 3s
       retries: 50
+    volumes:
+      # Dynamic definitions written by the API must be visible to external workers.
+      - integration_agent_defs:/app/test_support/integration_agents
+
+  worker-test:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    command: ["python", "-m", "agent_platform.worker_main"]
+    environment:
+      APP_NAME: agent-platform-integration-worker
+      REDIS_URL: redis://redis-test:6379/0
+      POSTGRES_URL: postgresql://agent_test:agent_test@postgres-test:5432/agent_test
+      AUTH_MODE: local
+      JWT_SECRET_KEY: integration-jwt-secret-key-with-more-than-32-characters
+      DATA_ENCRYPTION_KEY: integration-data-encryption-key-with-more-than-32-characters
+      WORKER_MODE: external
+      RUNTIME_ROLE: worker
+      BOOTSTRAP_ADMIN_USERNAME: integration-admin
+      BOOTSTRAP_ADMIN_PASSWORD: IntegrationAdminPassword123!
+      INTEGRATION_LLM_API_KEY: integration-key
+      OPENAI_API_KEY: integration-placeholder
+      A2A_AUTH_MODE: none
+      A2A_TASK_STORE_BACKEND: postgres
+      AGENT_DEFINITIONS_DIR: /app/test_support/integration_agents
+    depends_on:
+      redis-test:
+        condition: service_healthy
+      postgres-test:
+        condition: service_healthy
+      migrate-test:
+        condition: service_completed_successfully
+      fake-llm:
+        condition: service_healthy
+    volumes:
+      - integration_agent_defs:/app/test_support/integration_agents
 
   integration-tests:
     build:
@@ -99,3 +139,8 @@ services:
     depends_on:
       api-test:
         condition: service_healthy
+      worker-test:
+        condition: service_started
+
+volumes:
+  integration_agent_defs:

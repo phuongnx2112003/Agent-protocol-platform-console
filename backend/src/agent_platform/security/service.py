@@ -107,6 +107,7 @@ class IdentityService:
             display_name=user.display_name,
             role=role.slug,
             permissions=cls._permissions(role),
+            tenant_id=None,
         )
 
     async def bootstrap_admin(
@@ -126,16 +127,24 @@ class IdentityService:
                 "No platform users exist. Configure BOOTSTRAP_ADMIN_USERNAME and "
                 "BOOTSTRAP_ADMIN_PASSWORD for the first startup."
             )
-        await self.create_user(
-            CreateUserRequest(
-                username=username,
-                password=password,
-                email=email,
-                display_name=display_name,
-                role=Role.ADMIN.value,
-            ),
-            actor=AuditActor(username="bootstrap", role="system"),
-        )
+        try:
+            await self.create_user(
+                CreateUserRequest(
+                    username=username,
+                    password=password,
+                    email=email,
+                    display_name=display_name,
+                    role=Role.ADMIN.value,
+                ),
+                actor=AuditActor(username="bootstrap", role="system"),
+            )
+        except ResourceConflictError:
+            # Another API replica can win the first-start bootstrap race.  The
+            # losing replica has nothing left to initialize once a user exists.
+            async with self._sessions() as session:
+                if await session.scalar(select(func.count()).select_from(UserRecord)):
+                    return
+            raise
 
     async def authenticate(
         self,
@@ -222,7 +231,11 @@ class IdentityService:
         session_id = str(payload.get("sid") or "")
         user_id = str(payload.get("sub") or "")
         async with self._sessions() as session:
-            record = await session.get(AuthSessionRecord, session_id)
+            record = await session.scalar(
+                select(AuthSessionRecord)
+                .where(AuthSessionRecord.id == session_id)
+                .with_for_update()
+            )
             user = await session.get(UserRecord, user_id)
             if (
                 record is None
