@@ -22,7 +22,7 @@ dependencies = [
   "langchain-mcp-adapters==0.3.0",
   "langgraph-checkpoint-postgres==3.1.0",
   "psycopg[binary,pool]==3.3.4",
-  "a2a-sdk[fastapi,postgresql]==1.1.0",
+  "a2a-sdk[fastapi,postgresql]==1.1.2",
   "SQLAlchemy==2.0.51",
   "asyncpg==0.31.0",
   "ag-ui-protocol==0.1.19",
